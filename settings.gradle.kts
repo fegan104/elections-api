@@ -1,1 +1,0 @@
-rootProject.name = "com.frankegan.scottish-stv-api"
