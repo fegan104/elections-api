@@ -1,6 +1,5 @@
-package com.frankegan
+package com.frankegan.scottish_stv.data
 
-import com.frankegan.scottish_stv.data.ElectionsDataSource
 import com.frankegan.scottish_stv.model.*
 import java.util.UUID
 

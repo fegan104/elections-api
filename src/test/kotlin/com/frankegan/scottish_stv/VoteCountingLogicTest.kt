@@ -1,6 +1,6 @@
 package com.frankegan.scottish_stv
 
-import com.frankegan.MockElectionsDataSource
+import com.frankegan.scottish_stv.data.MockElectionsDataSource
 import com.frankegan.scottish_stv.domain.CountVotesUseCase
 import com.frankegan.scottish_stv.domain.calculateQuota
 import com.frankegan.scottish_stv.model.CandidateId
