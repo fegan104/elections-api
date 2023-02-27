@@ -1,0 +1,187 @@
+package com.frankegan.scottish_stv.domain
+
+import com.frankegan.scottish_stv.data.ElectionsDataSource
+import com.frankegan.scottish_stv.model.*
+import java.util.*
+import kotlin.math.floor
+
+
+/**
+ * Returns a [Pair] containing a list of the winning candidates, and an
+ * additional [Candidate] that represents any exhausted votes.
+ */
+class CountVotesUseCase(private val electionsDataSource: ElectionsDataSource) {
+
+    suspend operator fun invoke(
+        electionId: ElectionId,
+        numWinners: Int,
+    ): Pair<List<Candidate>, Candidate> {
+        val exhausted = Candidate(
+            ElectionCandidate(CandidateId(), electionId, "Exhausted"),
+            emptyList()
+        )
+        val (candidateNames, voteData) = parseVoteData(
+            electionsDataSource.getElectionCandidates(electionId).getOrElse { emptyList() },
+            electionsDataSource.getElectionBallots(electionId).getOrElse { emptyList() },
+        )
+        var candidatesToVotes = awardFirstPref(candidateNames, voteData).toMutableList()
+        val winners = mutableListOf<Candidate>()
+        var roundNum = 1
+
+        while (true) {
+            val numVotes = candidatesToVotes.sumOf { it.votes }
+            val quota = calculateQuota(numWinners, numVotes)
+            candidatesToVotes = candidatesToVotes.sortedDescending().toMutableList()
+            //Print stats
+            println("Round $roundNum:")
+            for (w in winners) {
+                println("🏆: $w")
+            }
+            println("Votes: ${numVotes + exhausted.votes + winners.sumOf { it.votes }}")
+            println("Quota to win: $quota")
+            for (candidate in candidatesToVotes) {
+                println("  $candidate")
+            }
+            println("  Exhausted: ${exhausted.votes}")
+
+            // Update winners
+            val roundWinners = findWinners(candidatesToVotes, quota)
+            for (w in roundWinners) {
+                winners += w
+            }
+
+            candidatesToVotes = if (winners.size >= numWinners) {
+                return winners.take(numWinners) to exhausted
+            } else if (roundWinners.sumOf { it.surplus(quota) } > 0.0) {
+                distributeSurplus(
+                    candidatesToVotes,
+                    exhausted,
+                    quota,
+                )
+            } else {
+                redistributeLoser(
+                    candidatesToVotes,
+                    exhausted,
+                )
+            }
+
+            roundNum += 1
+        }
+    }
+}
+
+/**
+ * Generates a list of candidates with their appropriate 1st round votes.
+ */
+private fun awardFirstPref(candidateNames: List<ElectionCandidate>, ballotData: List<CandidateRankings>): List<Candidate> {
+    val choices = (2..candidateNames.size)
+    val ballots = candidateNames
+        .associateWith { listOf<CandidateRankings>() }
+        .toMutableMap()
+    for (row in ballotData.map { candidateRankings -> candidateRankings.map { it.id } }) {
+        val key = candidateNames.first { it.id == row.first() }
+        val value: List<CandidateRankings> = ballots[key] ?: continue
+        val newBallots = choices
+            .filter { choice -> (choice - 1) < row.size }
+            .map { choice -> candidateNames.first { it.id == row[choice - 1] } }
+        ballots[key] = value + listOf(newBallots)
+    }
+    val candidates = ballots.entries.map { (k, v) ->
+        Candidate(name = k, _ballots = v)
+    }.shuffled()
+    return candidates
+}
+
+internal fun calculateQuota(numWinners: Int, numVotes: Long): Long {
+    return floor(numVotes * (1.0 / (1 + numWinners))).toLong()
+}
+
+/**
+ * Returns candidates that have met the quota.
+ */
+private fun findWinners(candidates: List<Candidate>, quota: Long): List<Candidate> {
+    return candidates.filter { it.votes >= quota}
+}
+
+/**
+ * Returns the given list of Candidates with the surplus votes from the
+ * [Candidate] with the most surplus votes transferred to their next
+ * preference.
+ */
+private fun distributeSurplus(
+    candidates: MutableList<Candidate>,
+    exhausted: Candidate,
+    quota: Long,
+): MutableList<Candidate> {
+    val winner = candidates.maxByOrNull { it.surplus(quota) } ?: return mutableListOf()
+    candidates.remove(winner)
+    val surplus = winner.surplus(quota)
+    for (c in candidates) {
+        c.dropCandidate(winner)
+        c.addSurplus(winner.surplusForCandidate(surplus, c.name.id).toDouble())
+    }
+    exhausted.addSurplus(winner.exhaustedBallots(surplus).toDouble())
+    return candidates
+}
+
+/**
+ * Returns: A list of [Candidates] with the lowest vote
+ * getting [Candidate] removed.
+ */
+private fun redistributeLoser(candidates: MutableList<Candidate>, exhausted: Candidate): MutableList<Candidate> {
+    val fewestVotes = candidates.minOf { it.votes }
+    val eliminated = candidates.findLast { it.votes == fewestVotes } ?: return mutableListOf()
+    candidates.remove(eliminated)
+
+    val startingVotes = eliminated.votes
+    for (b in eliminated.ballots) {
+        val nextChoice = b.firstOrNull()
+        if (nextChoice == null) {
+            exhausted.addBallot(b, eliminated.votes.toDouble())
+        }
+        for (c in candidates) {
+            c.dropCandidate(eliminated)
+            if (c.name == nextChoice) {
+                c.addBallot(b.drop(1).toMutableList(), startingVotes.toDouble() / eliminated.ballots.size)
+            }
+        }
+    }
+    return candidates
+}
+
+/**
+ * Retrieves candidate names from the input file, cleans ballots rows
+ * such that contain only the numeric ranked preference number. This
+ * function also discards invalid ballots.
+ *
+ * @return A String[] of names, and a String[][] where each row is a String[]
+ * representing a ballot. Each row item is a stringified integer
+ * representing the index of the corresponding candidate in the candidates
+ * array, or an empty string if the ballot does not rank all candidates.
+ */
+private fun parseVoteData(candidateNames: List<ElectionCandidate>, ballots: List<Ballot>): Pair<List<ElectionCandidate>, List<CandidateRankings>> {
+    fun valid(ballot: List<BallotRanking>, numCandidates: Int): Boolean {
+        if (ballot.isEmpty() || ballot.size > numCandidates) {
+            return false
+        }
+
+        return ballot.map { it.rank }.sorted() == (1..ballot.size).toList()
+    }
+
+    val parsedVoteData = buildList {
+        for (row in ballots) {
+            val ballot = row.rankings
+            if (valid(ballot, candidateNames.size)) {
+                add(
+                    ballot.map { ballotRanking ->
+                        candidateNames.first { it.id == ballotRanking.candidateId }
+                    }
+                )
+            } else {
+                println("❌ $ballot")
+            }
+        }
+    }
+
+    return candidateNames to parsedVoteData
+}

@@ -1,0 +1,434 @@
+package com.frankegan.scottish_stv
+
+import com.frankegan.scottish_stv.data.PostgresDatabase
+import com.frankegan.scottish_stv.data.ElectionsDataSource
+import com.frankegan.scottish_stv.data.PostgresElectionsDataSource
+import com.frankegan.scottish_stv.domain.CountVotesUseCase
+import com.frankegan.scottish_stv.model.*
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
+import org.junit.jupiter.api.AfterAll
+import org.junit.jupiter.api.BeforeAll
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+/**
+ * A collection of tests focused on the correctness of our SQL queries and model parsing.
+ * A Postgres elections database must be running in order to execute these tests.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class PostgresDatabaseTest {
+    private val electionsDataSource by lazy { PostgresElectionsDataSource(database) }
+    private val countVotes by lazy { CountVotesUseCase(electionsDataSource) }
+
+    companion object {
+        private lateinit var database: PostgresDatabase
+
+        @BeforeAll
+        @JvmStatic
+        fun begin() {
+            database = PostgresDatabase()
+        }
+
+        @AfterAll
+        @JvmStatic
+        fun finish() {
+            database.close()
+        }
+    }
+
+    @Test
+    fun `Insert an Election & User`() = runTest {
+        val legElectionId = ElectionId()
+        val adminId = UserId()
+        val admin = User(adminId, "Admin")
+        electionsDataSource.saveUser(admin)
+        val election = Election(
+            legElectionId,
+            name = "Legislative",
+            administrators = setOf(admin.id),
+            candidates = setOf(
+                ElectionCandidate(
+                    electionId = legElectionId,
+                    name = "Reds",
+                ),
+                ElectionCandidate(
+                    electionId = legElectionId,
+                    name = "Nationalists",
+                ),
+                ElectionCandidate(
+                    electionId = legElectionId,
+                    name = "Greens",
+                ),
+            ),
+        )
+        electionsDataSource.saveElection(election)
+
+        assertEquals(
+            legElectionId,
+            electionsDataSource.getElectionById(legElectionId).getOrThrow().id
+        )
+        assertEquals(adminId, electionsDataSource.getUser(adminId).getOrThrow().id)
+        assertThrows<EmptyResultSetException> {
+            runBlocking {
+                electionsDataSource.getUser(UserId()).getOrThrow()
+            }
+        }
+        tearDownElection(electionsDataSource, legElectionId, adminId)
+        assertThrows<EmptyResultSetException> {
+            runBlocking {
+                electionsDataSource.getUser(adminId).getOrThrow()
+            }
+        }
+        assertThrows<EmptyResultSetException> {
+            runBlocking {
+                electionsDataSource.getElectionById(legElectionId).getOrThrow()
+            }
+        }
+        assertThrows<EmptyResultSetException> {
+            runBlocking {
+                electionsDataSource.getElectionCandidates(legElectionId).getOrThrow()
+            }
+        }
+    }
+
+    @Test
+    fun `Insert an Election & Ballots`() = runTest {
+        // Define Unique Id
+        val legElectionId = ElectionId()
+        val redId = CandidateId()
+        val natId = CandidateId()
+        val grnId = CandidateId()
+
+        //Save Election Admin user account
+        val adminId = UserId()
+        val admin = User(adminId, "Admin")
+        electionsDataSource.saveUser(admin)
+
+        //Save Legislative Election + Candidates
+        val election = Election(
+            legElectionId,
+            name = "Legislative",
+            administrators = setOf(admin.id),
+            candidates = setOf(
+                ElectionCandidate(
+                    redId,
+                    electionId = legElectionId,
+                    name = "Reds",
+                ),
+                ElectionCandidate(
+                    natId,
+                    electionId = legElectionId,
+                    name = "Nationalists",
+                ),
+                ElectionCandidate(
+                    grnId,
+                    electionId = legElectionId,
+                    name = "Greens",
+                ),
+            ),
+        )
+        electionsDataSource.saveElection(election)
+
+        //Insert Ballots
+        Ballot(
+            rankings = listOf(
+                BallotRanking(candidateId = redId, rank = 1),
+                BallotRanking(candidateId = natId, rank = 2),
+                BallotRanking(candidateId = grnId, rank = 3),
+            )
+        ).let {
+            electionsDataSource.saveBallot(legElectionId, it)
+        }
+
+        //Assert state with one vote
+        val (winners, exhausted) = countVotes(legElectionId, 1)
+        assertEquals(1, electionsDataSource.getElectionBallots(legElectionId).getOrThrow().size)
+        assertEquals(1, winners.size)
+        assertEquals(redId, winners.first().name.id)
+
+        //Add more ballots
+        Ballot(
+            rankings = listOf(
+                BallotRanking(candidateId = redId, rank = 1),
+                BallotRanking(candidateId = grnId, rank = 2),
+                BallotRanking(candidateId = natId, rank = 3),
+            )
+        ).let {
+            electionsDataSource.saveBallot(legElectionId, it)
+        }
+        Ballot(
+            rankings = listOf(
+                BallotRanking(candidateId = natId, rank = 1),
+                BallotRanking(candidateId = redId, rank = 2),
+            )
+        ).let {
+            electionsDataSource.saveBallot(legElectionId, it)
+        }
+
+        //Assert state with new ballots added
+        val (newWinners, _) = countVotes(legElectionId, 2)
+        assertEquals(2, newWinners.size)
+        assertEquals(redId, newWinners.first().name.id)
+        assertEquals(natId, newWinners.last().name.id)
+        tearDownElection(electionsDataSource, legElectionId, adminId)
+    }
+
+    @Test
+    fun `Candidates Cascade Deleted`() = runTest {
+        //Save Election Admin user account
+        val admin = User(name = "Admin")
+        electionsDataSource.saveUser(admin)
+
+        //Save Election Model
+        val electionId = ElectionId()
+        val candidate = ElectionCandidate(
+            electionId = electionId,
+            name = "",
+        )
+        val election = Election(
+            id = electionId,
+            name = "Foo Bar",
+            administrators = setOf(admin.id),
+            candidates = setOf(candidate),
+        )
+        electionsDataSource.saveElection(election)
+
+        //Confirm there's only one candidate
+        val allCandidates = electionsDataSource.getElectionCandidates(electionId).getOrThrow()
+        assertEquals(1, allCandidates.size)
+        assertEquals(candidate.id, allCandidates.first().id)
+        tearDownElection(electionsDataSource, electionId, admin.id)
+
+        //Confirm the candidate has been deleted along with the election
+        assertThrows<EmptyResultSetException> {
+            runBlocking {
+                electionsDataSource.getElectionById(electionId).getOrThrow()
+            }
+        }
+        assertThrows<EmptyResultSetException> {
+            runBlocking {
+                electionsDataSource.getElectionCandidates(electionId).getOrThrow()
+            }
+        }
+    }
+
+    @Test
+    fun `Ballots Cascade Deleted`() = runTest {
+        //Save Election Admin user account
+        val admin = User(name = "Admin")
+        electionsDataSource.saveUser(admin)
+
+        //Save Election Model
+        val electionId = ElectionId()
+        val candidate = ElectionCandidate(
+            electionId = electionId,
+            name = "",
+        )
+        val election = Election(
+            id = electionId,
+            name = "Foo Bar",
+            administrators = setOf(admin.id),
+            candidates = setOf(candidate),
+        )
+        electionsDataSource.saveElection(election)
+
+        //Save Ballots
+        val ballot = Ballot(
+            rankings = listOf(
+              BallotRanking(
+                  candidateId = candidate.id,
+                  rank = 1,
+              ),
+            ),
+        )
+        electionsDataSource.saveBallot(electionId, ballot)
+
+        //Confirm there's only one candidate
+        val allBallots = electionsDataSource.getElectionBallots(electionId).getOrThrow()
+        assertEquals(1, allBallots.size)
+        assertEquals(ballot.id, allBallots.first().id)
+        tearDownElection(electionsDataSource, electionId, admin.id)
+
+        //Confirm the ballot has been deleted along with the election
+        assertThrows<EmptyResultSetException> {
+            runBlocking {
+                electionsDataSource.getElectionById(electionId).getOrThrow()
+            }
+        }
+        assertThrows<EmptyResultSetException> {
+            runBlocking {
+                electionsDataSource.getElectionBallots(electionId).getOrThrow()
+            }
+        }
+    }
+
+    @Test
+    fun `Get User's Elections`() = runTest {
+        //Save Election Admin user account
+        val admin = User(name = "Admin")
+        electionsDataSource.saveUser(admin)
+
+        //Save Election Model
+        val electionId = ElectionId()
+        val candidate = ElectionCandidate(
+            electionId = electionId,
+            name = "",
+        )
+        val election = Election(
+            id = electionId,
+            name = "Foo Bar",
+            administrators = setOf(admin.id),
+            candidates = setOf(candidate),
+        )
+        electionsDataSource.saveElection(election)
+
+        //Confirm there's only one candidate
+        val usersElections = electionsDataSource.getElectionsForUser(admin.id).getOrThrow()
+        assertEquals(1, usersElections.size)
+        assertEquals(electionId, usersElections.first().id)
+        tearDownElection(electionsDataSource, electionId, admin.id)
+
+        //Confirm the ballot has been deleted along with the election
+        assertThrows<EmptyResultSetException> {
+            runBlocking {
+                electionsDataSource.getElectionById(electionId).getOrThrow()
+            }
+        }
+        assertThrows<EmptyResultSetException> {
+            runBlocking {
+                electionsDataSource.getUser(admin.id).getOrThrow()
+            }
+        }
+    }
+
+    @Test
+    fun `Insert User's Ranked Ballot`() = runTest {
+        //Save Election Admin user account
+        val admin = User(name = "Admin")
+        electionsDataSource.saveUser(admin)
+
+        //Save Election Model
+        val electionId = ElectionId()
+        val candidate = ElectionCandidate(
+            electionId = electionId,
+            name = "",
+        )
+        val election = Election(
+            id = electionId,
+            name = "Foo Bar",
+            administrators = setOf(admin.id),
+            candidates = setOf(candidate),
+        )
+        electionsDataSource.saveElection(election)
+
+        //Save Ranked Voter Ballot
+        val voter = User(name = "voter")
+        val ballot = Ballot(
+            rankings = listOf(
+                BallotRanking(candidateId = candidate.id, rank = 1)
+            )
+        )
+        electionsDataSource.saveUser(user = voter)
+        electionsDataSource.saveRankVoteBallot(electionId, voter.id, ballot)
+
+        //Confirm the elections voters, candidates, and rankings are correct
+        val queriedElection = electionsDataSource.getElectionById(electionId).getOrThrow()
+        assertEquals(electionId, queriedElection.id)
+        assertEquals(1, queriedElection.voters.size)
+        assertEquals(voter.id, queriedElection.voters.first())
+        assertEquals(1, queriedElection.administrators.size)
+        assertEquals(admin.id, queriedElection.administrators.first())
+        val queriedBallot = electionsDataSource.getElectionBallots(electionId).getOrThrow().first()
+        assertEquals(1, queriedBallot.rankings.size)
+        assertEquals(1, queriedBallot.rankings.first().rank)
+        tearDownElection(electionsDataSource, electionId, admin.id)
+        electionsDataSource.deleteUser(voter.id)
+
+        //Confirm the ranked voter ballot is deleted
+        assertThrows<EmptyResultSetException> {
+            runBlocking {
+                electionsDataSource.getElectionBallots(electionId).getOrThrow()
+            }
+        }
+    }
+
+    @Test
+    fun `All Receipts Match`() = runTest {
+        //Save Election Admin user account
+        val admin = User(name = "Admin")
+        electionsDataSource.saveUser(admin)
+
+        //Save Election Model
+        val electionId = ElectionId()
+        val candidate = ElectionCandidate(
+            electionId = electionId,
+            name = "",
+        )
+        val election = Election(
+            id = electionId,
+            name = "Foo Bar",
+            administrators = setOf(admin.id),
+            candidates = setOf(candidate),
+        )
+        electionsDataSource.saveElection(election)
+
+        //Save Ballot
+        val ballot = Ballot(
+            rankings = listOf(
+                BallotRanking(
+                    candidateId = candidate.id,
+                    rank = 1,
+                ),
+            ),
+        )
+        electionsDataSource.saveBallot(electionId, ballot)
+
+        //Save Result Receipt
+        val receipt = ResultReceipt()
+        electionsDataSource.updateReceipt(electionId, receipt)
+
+        //Confirm the elections voters, candidates, and rankings are correct
+        val queriedBallot = electionsDataSource.getElectionBallots(electionId).getOrThrow().first()
+        val queriedReceipt = electionsDataSource.mostRecentReceipt(electionId).getOrThrow()
+        assertEquals(receipt.id, queriedBallot.resultReceiptId)
+        assertEquals(receipt.id, queriedReceipt.id)
+        assertEquals(queriedBallot.resultReceiptId, queriedReceipt.id)
+        assertTrue(electionsDataSource.allResultsMatch(electionId))
+
+        //Save Another Ballot
+        val anotherBallot = Ballot(
+            rankings = listOf(
+                BallotRanking(
+                    candidateId = candidate.id,
+                    rank = 1,
+                ),
+            ),
+        )
+        electionsDataSource.saveBallot(electionId, anotherBallot)
+
+        //Confirm the receipts no longer match because we have a new ballot
+        assertFalse(electionsDataSource.allResultsMatch(electionId))
+        tearDownElection(electionsDataSource, electionId, admin.id)
+
+        //Confirm the ranked voter ballot is deleted
+        assertThrows<EmptyResultSetException> {
+            runBlocking {
+                electionsDataSource.getElectionBallots(electionId).getOrThrow()
+            }
+        }
+    }
+}
+
+private suspend fun tearDownElection(
+    electionsDataSource: ElectionsDataSource,
+    electionId: ElectionId,
+    adminId: UserId,
+) {
+    electionsDataSource.deleteElection(electionId)
+    electionsDataSource.deleteUser(adminId)
+}
