@@ -1,5 +1,6 @@
 package com.frankegan.scottish_stv.model
 
+import io.ktor.server.auth.*
 import org.postgresql.util.PGobject
 import java.time.Instant
 import java.util.*
