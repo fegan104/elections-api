@@ -140,4 +140,12 @@ object MockElectionsDataSource : ElectionsDataSource {
     override suspend fun updateReceipt(electionId: ElectionId, receipt: ResultReceipt) {
         TODO("Not yet implemented")
     }
+
+    override suspend fun saveUser(user: FirebaseUser) {
+        TODO("Not yet implemented")
+    }
+
+    override suspend fun getUser(firebaseUserId: FirebaseUserId): Result<User> {
+        TODO("Not yet implemented")
+    }
 }

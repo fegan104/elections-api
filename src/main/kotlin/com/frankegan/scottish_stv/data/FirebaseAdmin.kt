@@ -10,7 +10,7 @@ import java.io.InputStream
  */
 object FirebaseAdmin {
     private val serviceAccount: InputStream? =
-        this::class.java.classLoader.getResourceAsStream("scottish-stv-firebase-adminsdk-i83lk-aa7f8bfc04.json")
+        this::class.java.classLoader.getResourceAsStream("scottish-stv-firebase-adminsdk-i83lk-2e3866db56.json")
 
     private val options: FirebaseOptions = FirebaseOptions.builder()
         .setCredentials(GoogleCredentials.fromStream(serviceAccount))

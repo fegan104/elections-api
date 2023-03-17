@@ -1,6 +1,10 @@
 package com.frankegan.scottish_stv.plugins
 
+import com.frankegan.scottish_stv.data.ElectionsDataSource
 import com.frankegan.scottish_stv.model.FirebaseUser
+import com.frankegan.scottish_stv.model.FirebaseUserId
+import com.frankegan.scottish_stv.model.User
+import com.frankegan.scottish_stv.model.UserId
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseToken
 import io.ktor.http.auth.*
@@ -14,12 +18,17 @@ import kotlinx.coroutines.withContext
 /**
  * Created by @author frankegan on 3/4/23.
  */
-fun Application.configureFirebaseAuth() {
+fun Application.configureFirebaseAuth(electionsDataSource: ElectionsDataSource) {
     install(Authentication) {
         firebase {
-            validate {
-                // TODO look up user profile from DB
-                FirebaseUser(it.uid, it.name.orEmpty())
+            validate { firebaseToken ->
+                val firebaseUserId = FirebaseUserId(firebaseToken.uid)
+                val firebaseUser = FirebaseUser(firebaseUserId, firebaseToken.name.orEmpty())
+                val userResult = electionsDataSource.getUser(firebaseUserId)
+                if (userResult.isFailure) {
+                    electionsDataSource.saveUser(firebaseUser)
+                }
+                firebaseUser
             }
         }
     }

@@ -205,6 +205,18 @@ class PostgresElectionsDataSource(private val database: PostgresDatabase) : Elec
         )
     }
 
+    override suspend fun saveUser(user: FirebaseUser) {
+        val newUser = User(name = user.displayName)
+        saveUser(newUser)
+        database.executeQuery(
+            """
+            INSERT INTO FirebaseUsers (firebaseId, userId) VALUES (?, ?)
+            """,
+            user.id,
+            newUser.id,
+        )
+    }
+
     override suspend fun getUser(userId: UserId): Result<User> {
         return database.createQuery(
             """
@@ -213,6 +225,22 @@ class PostgresElectionsDataSource(private val database: PostgresDatabase) : Elec
             WHERE Users.id = ?
             """,
             userId,
+        ) { results ->
+            results.buildSingleResult {
+                parseToUser()
+            }
+        }
+    }
+
+    override suspend fun getUser(firebaseUserId: FirebaseUserId): Result<User> {
+        return database.createQuery(
+            """
+            SELECT Users.id, Users.name
+            FROM FirebaseUser
+                JOIN Users ON Users.id = FirebaseUser.userId
+            WHERE userId = ?
+            """,
+            firebaseUserId,
         ) { results ->
             results.buildSingleResult {
                 parseToUser()

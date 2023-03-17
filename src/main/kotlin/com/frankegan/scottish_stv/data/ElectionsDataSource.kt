@@ -25,7 +25,11 @@ interface ElectionsDataSource {
 
     suspend fun saveUser(user: User)
 
+    suspend fun saveUser(user: FirebaseUser)
+
     suspend fun getUser(userId: UserId): Result<User>
+
+    suspend fun getUser(firebaseUserId: FirebaseUserId): Result<User>
 
     suspend fun deleteUser(userId: UserId)
 

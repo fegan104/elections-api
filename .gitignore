@@ -3,7 +3,6 @@ build/
 !gradle/wrapper/gradle-wrapper.jar
 !**/src/main/**/build/
 !**/src/test/**/build/
-/src/main/resources/scottish-stv-firebase-adminsdk-i83lk-aa7f8bfc04.json
 
 ### STS ###
 .apt_generated
@@ -35,3 +34,6 @@ out/
 
 ### VS Code ###
 .vscode/
+
+### Firebase Service Account Key ###
+/src/main/resources/scottish-stv-firebase-adminsdk-i83lk-2e3866db56.json
