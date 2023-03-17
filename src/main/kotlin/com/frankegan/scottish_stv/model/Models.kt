@@ -58,7 +58,7 @@ value class UserId(override val id: UUID = UUID.randomUUID()): DatabaseIdEncoder
 data class User(
     val id: UserId = UserId(),
     val name: String,
-)
+): Principal
 
 fun UUID.toPgUUID(): PGobject {
     return PGobject().apply {

@@ -7,6 +7,7 @@ import com.frankegan.scottish_stv.model.User
 import com.frankegan.scottish_stv.model.UserId
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseToken
+import io.ktor.client.engine.*
 import io.ktor.http.auth.*
 import io.ktor.server.application.*
 import io.ktor.server.auth.*
@@ -14,21 +15,17 @@ import io.ktor.server.request.*
 import io.ktor.server.response.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.util.*
 
 /**
  * Created by @author frankegan on 3/4/23.
  */
-fun Application.configureFirebaseAuth(electionsDataSource: ElectionsDataSource) {
+fun Application.configureFirebaseAuth() {
     install(Authentication) {
         firebase {
             validate { firebaseToken ->
                 val firebaseUserId = FirebaseUserId(firebaseToken.uid)
-                val firebaseUser = FirebaseUser(firebaseUserId, firebaseToken.name.orEmpty())
-                val userResult = electionsDataSource.getUser(firebaseUserId)
-                if (userResult.isFailure) {
-                    electionsDataSource.saveUser(firebaseUser)
-                }
-                firebaseUser
+                FirebaseUser(firebaseUserId, firebaseToken.name.orEmpty())
             }
         }
     }

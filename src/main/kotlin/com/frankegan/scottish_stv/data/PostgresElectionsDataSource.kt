@@ -236,9 +236,9 @@ class PostgresElectionsDataSource(private val database: PostgresDatabase) : Elec
         return database.createQuery(
             """
             SELECT Users.id, Users.name
-            FROM FirebaseUser
-                JOIN Users ON Users.id = FirebaseUser.userId
-            WHERE userId = ?
+            FROM FirebaseUsers
+                JOIN Users ON Users.id = FirebaseUsers.userId
+            WHERE firebaseId = ?
             """,
             firebaseUserId,
         ) { results ->

@@ -24,6 +24,6 @@ fun main() {
 
 fun Application.module(electionsDataSource: ElectionsDataSource) {
     FirebaseAdmin.init()
-    configureFirebaseAuth(electionsDataSource)
-    configureRouting()
+    configureFirebaseAuth()
+    configureRouting(electionsDataSource)
 }
