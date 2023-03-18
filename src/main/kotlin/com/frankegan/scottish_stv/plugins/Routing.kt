@@ -1,6 +1,7 @@
 package com.frankegan.scottish_stv.plugins
 
 import com.frankegan.scottish_stv.data.ElectionsDataSource
+import com.frankegan.scottish_stv.domain.CountVotesUseCase
 import com.frankegan.scottish_stv.model.*
 import io.ktor.http.*
 import io.ktor.server.routing.*
@@ -68,6 +69,45 @@ fun Application.configureRouting(electionsDataSource: ElectionsDataSource) {
                 )
                 electionsDataSource.saveElection(newElection)
                 call.respond(HttpStatusCode.Created, newElection)
+            }
+            post("/elections/{electionId}/vote") {
+                val firebaseUser: FirebaseUser = call.principal() ?: return@post call.respond(HttpStatusCode.Unauthorized)
+                val user = electionsDataSource.getUser(firebaseUser.id).getOrThrow()
+                val electionId = ElectionId(UUID.fromString(call.parameters["electionId"]))
+                val voteRequests: List<RankedVoteRequest> = try {
+                    call.receive()
+                } catch (e: ContentTransformationException) {
+                    return@post call.respond(HttpStatusCode.BadRequest)
+                }
+                val ballot = Ballot(
+                    rankings = voteRequests.map { vote ->
+                        BallotRanking(
+                            candidateId = vote.candidateId,
+                            rank = vote.rank,
+                        )
+                    }
+                )
+                electionsDataSource.saveRankVoteBallot(
+                    electionId,
+                    user.id,
+                    ballot
+                )
+                call.respond(ballot)
+            }
+            get("/elections/{electionId}/results") {
+                val firebaseUser: FirebaseUser = call.principal() ?: return@get call.respond(HttpStatusCode.Unauthorized)
+                val user = electionsDataSource.getUser(firebaseUser.id).getOrThrow()
+                val usersElections = electionsDataSource.getElectionsForUser(user.id).getOrThrow()
+                val electionId = ElectionId(UUID.fromString(call.parameters["electionId"]))
+                if (electionId !in usersElections.map { it.id }) {
+                    return@get call.respond(HttpStatusCode.Unauthorized)
+                }
+                val numWinners = call.request.queryParameters["numWinners"]?.toIntOrNull() ?: return@get call.respond(HttpStatusCode.BadRequest)
+                val countVotes = CountVotesUseCase(electionsDataSource)
+                val resultReceipt = ResultReceipt()
+                electionsDataSource.updateReceipt(electionId, resultReceipt)
+                val electionResult = countVotes(electionId, numWinners)
+                call.respond(electionResult)
             }
         }
     }

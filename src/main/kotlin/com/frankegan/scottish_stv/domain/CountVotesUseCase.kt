@@ -2,6 +2,7 @@ package com.frankegan.scottish_stv.domain
 
 import com.frankegan.scottish_stv.data.ElectionsDataSource
 import com.frankegan.scottish_stv.model.*
+import kotlinx.serialization.Serializable
 import java.util.*
 import kotlin.math.floor
 
@@ -12,10 +13,16 @@ import kotlin.math.floor
  */
 class CountVotesUseCase(private val electionsDataSource: ElectionsDataSource) {
 
+    @Serializable
+    data class Output(
+        val winners: List<CandidateResult>,
+        val exhausted: Long,
+    )
+
     suspend operator fun invoke(
         electionId: ElectionId,
         numWinners: Int,
-    ): Pair<List<Candidate>, Candidate> {
+    ): Output {
         val exhausted = Candidate(
             ElectionCandidate(CandidateId(), electionId, "Exhausted"),
             emptyList()
@@ -51,7 +58,15 @@ class CountVotesUseCase(private val electionsDataSource: ElectionsDataSource) {
             }
 
             candidatesToVotes = if (winners.size >= numWinners) {
-                return winners.take(numWinners) to exhausted
+                return Output(
+                    winners = winners.take(numWinners).map { winner ->
+                        CandidateResult(
+                            candidate = winner.name,
+                            votes = winner.votes,
+                        )
+                    },
+                    exhausted = exhausted.votes,
+                )
             } else if (roundWinners.sumOf { it.surplus(quota) } > 0.0) {
                 distributeSurplus(
                     candidatesToVotes,

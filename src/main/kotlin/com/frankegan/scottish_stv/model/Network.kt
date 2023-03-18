@@ -16,6 +16,12 @@ data class CreateElectionRequest(
     val candidates: Set<String>,
 )
 
+@Serializable
+data class RankedVoteRequest(
+    val candidateId: CandidateId = CandidateId(),
+    val rank: Int,
+)
+
 object UUIDSerializer : KSerializer<UUID> {
     override val descriptor = PrimitiveSerialDescriptor("UUID", PrimitiveKind.STRING)
 

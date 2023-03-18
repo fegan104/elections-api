@@ -36,26 +36,46 @@ data class ElectionCandidate(
     val name: String,
 )
 
+@Serializable
 @JvmInline
-value class ResultReceiptId(override val id: UUID = UUID.randomUUID()) : DatabaseIdEncoder
+value class ResultReceiptId(
+    @Serializable(with = UUIDSerializer::class)
+    override val id: UUID = UUID.randomUUID()
+) : DatabaseIdEncoder
 
 data class ResultReceipt(
     val id: ResultReceiptId = ResultReceiptId(),
     val timestamp: Instant = Instant.now(),
 )
 
-@JvmInline
-value class BallotId(override val id: UUID = UUID.randomUUID()) : DatabaseIdEncoder
+@Serializable
+data class CandidateResult(
+    val candidate: ElectionCandidate,
+    val votes: Long,
+)
 
+@Serializable
+@JvmInline
+value class BallotId(
+    @Serializable(with = UUIDSerializer::class)
+    override val id: UUID = UUID.randomUUID()
+) : DatabaseIdEncoder
+
+@Serializable
 data class Ballot(
     val id: BallotId = BallotId(),
     val rankings: List<BallotRanking> = emptyList(),
     val resultReceiptId: ResultReceiptId? = null,
 )
 
+@Serializable
 @JvmInline
-value class BallotRankingId(override val id: UUID = UUID.randomUUID()) : DatabaseIdEncoder
+value class BallotRankingId(
+    @Serializable(with = UUIDSerializer::class)
+    override val id: UUID = UUID.randomUUID()
+) : DatabaseIdEncoder
 
+@Serializable
 data class BallotRanking(
     val id: BallotRankingId = BallotRankingId(),
     val ballotId: BallotId = BallotId(),
