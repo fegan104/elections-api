@@ -1,13 +1,19 @@
 package com.frankegan.scottish_stv.model
 
 import io.ktor.server.auth.*
+import kotlinx.serialization.Serializable
 import org.postgresql.util.PGobject
 import java.time.Instant
 import java.util.*
 
+@Serializable
 @JvmInline
-value class ElectionId(override val id: UUID = UUID.randomUUID()): DatabaseIdEncoder
+value class ElectionId(
+    @Serializable(with = UUIDSerializer::class)
+    override val id: UUID = UUID.randomUUID()
+) : DatabaseIdEncoder
 
+@Serializable
 data class Election(
     val id: ElectionId = ElectionId(),
     val name: String,
@@ -16,9 +22,14 @@ data class Election(
     val voters: Set<UserId> = emptySet(),
 )
 
+@Serializable
 @JvmInline
-value class CandidateId(override val id: UUID =  UUID.randomUUID()): DatabaseIdEncoder
+value class CandidateId(
+    @Serializable(with = UUIDSerializer::class)
+    override val id: UUID = UUID.randomUUID()
+) : DatabaseIdEncoder
 
+@Serializable
 data class ElectionCandidate(
     val id: CandidateId = CandidateId(),
     val electionId: ElectionId,
@@ -26,7 +37,7 @@ data class ElectionCandidate(
 )
 
 @JvmInline
-value class ResultReceiptId(override val id: UUID = UUID.randomUUID()): DatabaseIdEncoder
+value class ResultReceiptId(override val id: UUID = UUID.randomUUID()) : DatabaseIdEncoder
 
 data class ResultReceipt(
     val id: ResultReceiptId = ResultReceiptId(),
@@ -34,7 +45,7 @@ data class ResultReceipt(
 )
 
 @JvmInline
-value class BallotId(override val id: UUID = UUID.randomUUID()): DatabaseIdEncoder
+value class BallotId(override val id: UUID = UUID.randomUUID()) : DatabaseIdEncoder
 
 data class Ballot(
     val id: BallotId = BallotId(),
@@ -43,7 +54,7 @@ data class Ballot(
 )
 
 @JvmInline
-value class BallotRankingId(override val id: UUID = UUID.randomUUID()): DatabaseIdEncoder
+value class BallotRankingId(override val id: UUID = UUID.randomUUID()) : DatabaseIdEncoder
 
 data class BallotRanking(
     val id: BallotRankingId = BallotRankingId(),
@@ -52,13 +63,17 @@ data class BallotRanking(
     val rank: Int,
 )
 
+@Serializable
 @JvmInline
-value class UserId(override val id: UUID = UUID.randomUUID()): DatabaseIdEncoder
+value class UserId(
+    @Serializable(with = UUIDSerializer::class)
+    override val id: UUID = UUID.randomUUID()
+) : DatabaseIdEncoder
 
 data class User(
     val id: UserId = UserId(),
     val name: String,
-): Principal
+) : Principal
 
 fun UUID.toPgUUID(): PGobject {
     return PGobject().apply {

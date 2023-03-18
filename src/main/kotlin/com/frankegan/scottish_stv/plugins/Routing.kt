@@ -1,13 +1,13 @@
 package com.frankegan.scottish_stv.plugins
 
 import com.frankegan.scottish_stv.data.ElectionsDataSource
-import com.frankegan.scottish_stv.model.FirebaseUser
-import com.frankegan.scottish_stv.model.UserId
+import com.frankegan.scottish_stv.model.*
 import io.ktor.http.*
 import io.ktor.server.routing.*
 import io.ktor.server.response.*
 import io.ktor.server.application.*
 import io.ktor.server.auth.*
+import io.ktor.server.request.*
 import java.util.*
 
 fun Application.configureRouting(electionsDataSource: ElectionsDataSource) {
@@ -39,6 +39,35 @@ fun Application.configureRouting(electionsDataSource: ElectionsDataSource) {
                 electionsDataSource.saveUser(firebaseUser)
                 val newUser = electionsDataSource.getUser(firebaseUser.id).getOrThrow()
                 call.respond(newUser.toString())
+            }
+            get("/elections") {
+                val firebaseUser: FirebaseUser = call.principal() ?: return@get call.respond(HttpStatusCode.Unauthorized)
+                val user = electionsDataSource.getUser(firebaseUser.id).getOrThrow()
+                val election = electionsDataSource.getElectionsForUser(user.id).getOrNull() ?: return@get call.respond(HttpStatusCode.NoContent)
+                call.respond(election)
+            }
+            post("/elections/create") {
+                val firebaseUser: FirebaseUser = call.principal() ?: return@post call.respond(HttpStatusCode.Unauthorized)
+                val user = electionsDataSource.getUser(firebaseUser.id).getOrThrow()
+                val createElectionRequest: CreateElectionRequest = try {
+                    call.receive()
+                } catch (e: ContentTransformationException) {
+                    return@post call.respond(HttpStatusCode.BadRequest)
+                }
+                val electionId = ElectionId()
+                val newElection = Election(
+                    id = electionId,
+                    name = createElectionRequest.name,
+                    candidates = createElectionRequest.candidates.map { candidateName ->
+                        ElectionCandidate(
+                            electionId = electionId,
+                            name = candidateName,
+                        )
+                    }.toSet(),
+                    administrators = createElectionRequest.administrators + user.id,
+                )
+                electionsDataSource.saveElection(newElection)
+                call.respond(HttpStatusCode.Created, newElection)
             }
         }
     }
