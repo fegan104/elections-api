@@ -146,10 +146,10 @@ class PostgresDatabaseTest {
         }
 
         //Assert state with one vote
-        val (winners, exhausted) = countVotes(legElectionId, 1)
+        val (winners, exhausted) = countVotes(adminId, legElectionId, 1).getOrThrow()
         assertEquals(1, electionsDataSource.getElectionBallots(legElectionId).getOrThrow().size)
         assertEquals(1, winners.size)
-        assertEquals(redId, winners.first().name.id)
+        assertEquals(redId, winners.first().candidate.id)
 
         //Add more ballots
         Ballot(
@@ -171,10 +171,10 @@ class PostgresDatabaseTest {
         }
 
         //Assert state with new ballots added
-        val (newWinners, _) = countVotes(legElectionId, 2)
+        val (newWinners, _) = countVotes(adminId, legElectionId, 2).getOrThrow()
         assertEquals(2, newWinners.size)
-        assertEquals(redId, newWinners.first().name.id)
-        assertEquals(natId, newWinners.last().name.id)
+        assertEquals(redId, newWinners.first().candidate.id)
+        assertEquals(natId, newWinners.last().candidate.id)
         tearDownElection(electionsDataSource, legElectionId, adminId)
     }
 

@@ -319,4 +319,26 @@ class PostgresElectionsDataSource(private val database: PostgresDatabase) : Elec
             )
         }
     }
+
+    /**
+     * Begins a SQL transaction that composes all the candidates and ballots
+     * for an election then executes the given block and finally inserts a new
+     * result receipt and updates the ballots with the new result receipt.
+     */
+    override suspend fun <T> transactionallyUpdateReceipt(
+        electionId: ElectionId,
+        block: (List<ElectionCandidate>, List<Ballot>) -> T
+    ): T {
+        return database.withTransaction {
+            val candidates = getElectionCandidates(electionId).getOrElse { emptyList() }
+            val ballots = getElectionBallots(electionId).getOrElse { emptyList() }
+
+            val result = block(candidates, ballots)
+
+            val newReceipt = ResultReceipt()
+            updateReceipt(electionId, newReceipt)
+
+            result
+        }
+    }
 }

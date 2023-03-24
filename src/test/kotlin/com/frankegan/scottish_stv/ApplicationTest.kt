@@ -14,11 +14,13 @@ class ApplicationTest {
     @Test
     fun testRoot() = testApplication {
         application {
+            configureContentNegotiation()
+            configureFirebaseAuth()
             configureRouting(electionDataSource)
         }
         client.get("/").apply {
             assertEquals(HttpStatusCode.OK, status)
-            assertEquals("Hello World!", bodyAsText())
+            assertEquals("Hello, 🌎!", bodyAsText())
         }
     }
 }

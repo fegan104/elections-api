@@ -38,4 +38,6 @@ interface ElectionsDataSource {
     suspend fun updateReceipt(electionId: ElectionId, receipt: ResultReceipt)
 
     suspend fun saveRankVoteBallot(electionId: ElectionId, voterId: UserId, ballot: Ballot)
+
+    suspend fun <T> transactionallyUpdateReceipt(electionId: ElectionId, block: (List<ElectionCandidate>, List<Ballot>) -> T): T
 }

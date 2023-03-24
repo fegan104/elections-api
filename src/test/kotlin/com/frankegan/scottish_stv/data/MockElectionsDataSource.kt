@@ -11,8 +11,6 @@ object MockElectionsDataSource : ElectionsDataSource {
     val abc = ElectionId(UUID.fromString("275e9e8e-baf2-437b-802b-43bf1c094727"))
     val book_club_responses = ElectionId(UUID.fromString("99c38562-6f5b-46cf-aff9-9e826ce8634a"))
     val elections = ElectionId(UUID.fromString("2eb1d85a-743f-4a11-91b5-b97c18c73f11"))
-    val ice_cream2 = ElectionId(UUID.fromString("d942d127-bbad-4f0e-8e4b-9b3105092ac1"))
-    val ice_cream_responses = ElectionId(UUID.fromString("dd79a971-d67c-4dfd-ae8e-3f9e1035b84f"))
     val seven_way = ElectionId(UUID.fromString("6da2be39-5cdd-43c3-96d8-a92e2250c5e8"))
     val tie = ElectionId(UUID.fromString("d628bbdb-cc3c-4a02-bc38-4ca0edf89561"))
 
@@ -20,8 +18,6 @@ object MockElectionsDataSource : ElectionsDataSource {
         abc to "abc.csv",
         book_club_responses to "book_club_responses.csv",
         elections to "elections.csv",
-        ice_cream2 to "ice_cream2.csv",
-        ice_cream_responses to "ice_cream_responses.csv",
         seven_way to "seven_way.csv",
         tie to "tie.csv",
     )
@@ -75,11 +71,24 @@ object MockElectionsDataSource : ElectionsDataSource {
     }
 
     override suspend fun getElectionsForUser(userId: UserId): Result<List<Election>> {
-        TODO("Not yet implemented")
+        return runCatching {
+            idsToFilenames.keys.map { electionId ->
+                getElectionById(electionId).getOrThrow()
+            }
+        }
     }
 
     override suspend fun getElectionById(electionId: ElectionId): Result<Election> {
-        TODO("Not yet implemented")
+        return runCatching {
+            Election(
+                id = electionId,
+                name = idsToFilenames[electionId]!!,
+                administrators = emptySet(),
+                candidates = getElectionCandidates(electionId).onFailure {
+                    println(it.message)
+                }.getOrThrow().toSet(),
+            )
+        }
     }
 
     override suspend fun getElectionCandidates(electionId: ElectionId): Result<List<ElectionCandidate>> {
@@ -122,7 +131,9 @@ object MockElectionsDataSource : ElectionsDataSource {
     }
 
     override suspend fun getUser(userId: UserId): Result<User> {
-        TODO("Not yet implemented")
+        return runCatching {
+            User(userId, "")
+        }
     }
 
     override suspend fun deleteUser(userId: UserId) {
@@ -147,5 +158,15 @@ object MockElectionsDataSource : ElectionsDataSource {
 
     override suspend fun getUser(firebaseUserId: FirebaseUserId): Result<User> {
         TODO("Not yet implemented")
+    }
+
+    override suspend fun <T> transactionallyUpdateReceipt(
+        electionId: ElectionId,
+        block: (List<ElectionCandidate>, List<Ballot>) -> T
+    ): T {
+        return block(
+            getElectionCandidates(electionId).getOrElse { emptyList() },
+            getElectionBallots(electionId).getOrElse { emptyList() },
+        )
     }
 }

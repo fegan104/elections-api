@@ -33,3 +33,9 @@ object UUIDSerializer : KSerializer<UUID> {
         encoder.encodeString(value.toString())
     }
 }
+
+@Serializable
+data class Winners(
+    val winners: List<CandidateResult>,
+    val exhausted: Long,
+)

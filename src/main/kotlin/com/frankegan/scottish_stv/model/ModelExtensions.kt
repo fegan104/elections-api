@@ -19,3 +19,18 @@ fun Collection<List<Election>>.reduceByElection(): List<Election> {
         }
     }
 }
+
+inline fun <T, R> Result<T>.flatMap(transform: (T) -> Result<R>): Result<R> {
+    return fold(
+        onSuccess = { value ->
+            try {
+                transform(value)
+            } catch (err: Exception) {
+                Result.failure(err)
+            }
+        },
+        onFailure = { err ->
+            Result.failure(err)
+        }
+    )
+}

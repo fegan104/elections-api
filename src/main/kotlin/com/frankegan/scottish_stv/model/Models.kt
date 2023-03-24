@@ -11,7 +11,17 @@ import java.util.*
 value class ElectionId(
     @Serializable(with = UUIDSerializer::class)
     override val id: UUID = UUID.randomUUID()
-) : DatabaseIdEncoder
+) : DatabaseIdEncoder {
+    companion object {
+        operator fun invoke(rawUUID: String?): ElectionId? {
+            return try {
+                ElectionId(UUID.fromString(rawUUID))
+            } catch (e: Exception) {
+                null
+            }
+        }
+    }
+}
 
 @Serializable
 data class Election(
@@ -52,7 +62,11 @@ data class ResultReceipt(
 data class CandidateResult(
     val candidate: ElectionCandidate,
     val votes: Long,
-)
+): Comparable<CandidateResult> {
+    override fun compareTo(other: CandidateResult): Int {
+        return this.votes.compareTo(other.votes)
+    }
+}
 
 @Serializable
 @JvmInline

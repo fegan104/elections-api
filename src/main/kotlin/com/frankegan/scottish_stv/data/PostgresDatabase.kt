@@ -3,8 +3,7 @@ package com.frankegan.scottish_stv.data
 import com.frankegan.scottish_stv.model.DatabaseIdEncoder
 import com.frankegan.scottish_stv.model.FirebaseUserId
 import com.frankegan.scottish_stv.model.toPgUUID
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.*
 import java.io.Closeable
 import java.sql.Connection
 import java.sql.DriverManager
@@ -12,6 +11,7 @@ import java.sql.ResultSet
 import java.sql.SQLException
 import java.sql.Timestamp
 import java.time.Instant
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Created by @author frankegan on 8/5/22.
@@ -21,6 +21,13 @@ class PostgresDatabase: Closeable {
 
     // get the connection
     private val connection by lazy { DriverManager.getConnection(jdbcUrl, "postgres", "password") }
+
+    @OptIn(DelicateCoroutinesApi::class)
+    private val Dispatchers.TXN: CoroutineDispatcher by lazy {
+        newSingleThreadContext("TXN")
+    }
+
+    private var txnCount = AtomicInteger(0)
 
     private suspend fun <R> withConnection(block: suspend Connection.() -> R): R {
         return withContext(Dispatchers.IO) {
@@ -61,15 +68,19 @@ class PostgresDatabase: Closeable {
      * A suspending SQL transaction, I can't believe that this actually works
      * given the lack of thread guarantees in the coroutine's implementation.
      */
-    suspend fun <T> withTransaction(block: suspend PostgresDatabase.() -> T): T = withContext(Dispatchers.IO) {
-        connection.autoCommit = false
+    suspend fun <T> withTransaction(block: suspend PostgresDatabase.() -> T): T = withContext(Dispatchers.TXN) {
+        connection.autoCommit = (txnCount.incrementAndGet() == 0)
         try {
             val result = this@PostgresDatabase.block()
-            connection.commit()
+            try {
+                connection.commit()
+            } catch (ex: SQLException) {
+                ex.printStackTrace()
+                connection.rollback()
+            }
             result
         } finally {
-            connection.rollback()
-            connection.autoCommit = true
+            connection.autoCommit = (txnCount.decrementAndGet() == 0)
         }
     }
 
