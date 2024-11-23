@@ -12,8 +12,7 @@ import io.ktor.server.netty.*
 fun main(args: Array<String>) = EngineMain.main(args)
 
 fun Application.module() {
-    println(environment.config.property("postgres.url").getString())
-    log.debug(environment.config.property("postgres.url").getString())
+    log.debug(environment.config.toMap().toString())
     val connection = connectToPostgres()
     val database = PostgresDatabase(connection)
     val electionsDataSource: ElectionsDataSource = PostgresElectionsDataSource(database)

@@ -1,10 +1,7 @@
 package com.frankegan.scottish_stv.plugins
 
 import com.frankegan.scottish_stv.data.ElectionsDataSource
-import com.frankegan.scottish_stv.domain.CountVotesUseCase
-import com.frankegan.scottish_stv.domain.GetUser
-import com.frankegan.scottish_stv.domain.CreateUser
-import com.frankegan.scottish_stv.domain.GetElections
+import com.frankegan.scottish_stv.domain.*
 import com.frankegan.scottish_stv.model.*
 import io.ktor.http.*
 import io.ktor.server.routing.*
@@ -20,6 +17,7 @@ fun Application.configureRouting(
     createUser: CreateUser = CreateUser(electionsDataSource),
     getElections: GetElections = GetElections(electionsDataSource),
     countVotes: CountVotesUseCase = CountVotesUseCase(electionsDataSource),
+    saveBallot: SaveBallotUseCase = SaveBallotUseCase(electionsDataSource)
 ) {
     routing {
         get("/") {
@@ -28,7 +26,10 @@ fun Application.configureRouting(
         authenticate(FIREBASE_AUTH) {
             get("/users/authenticated") {
                 val firebaseUser: FirebaseUser = call.principal() ?: return@get call.respond(HttpStatusCode.Unauthorized)
-                val user = getUser(firebaseUser.id).getOrNull() ?: return@get call.respond(HttpStatusCode.Forbidden)
+                val user = getUser(firebaseUser.id).onFailure { reason ->
+                    this@configureRouting.log.debug("FirebaseId = ${firebaseUser.id}")
+                    this@configureRouting.log.error("Failed to get authenticated user", reason)
+                }.getOrNull() ?: return@get call.respond(HttpStatusCode.Forbidden)
                 return@get call.respond(HttpStatusCode.OK, user)
             }
             post("/users/create") {
@@ -102,12 +103,10 @@ fun Application.configureRouting(
                         )
                     }
                 )
-                electionsDataSource.saveRankVoteBallot(
-                    electionId,
-                    user.id,
-                    ballot
+                saveBallot(electionId, user.id, ballot).fold(
+                    onSuccess = { call.respond(it) },
+                    onFailure = { call.respond(HttpStatusCode.InternalServerError) }
                 )
-                call.respond(ballot)
             }
             get("/elections/{electionId}/results") {
                 val firebaseUser: FirebaseUser = call.principal() ?: return@get call.respond(HttpStatusCode.Unauthorized)
