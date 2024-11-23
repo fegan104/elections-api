@@ -26,19 +26,10 @@ fun Application.configureRouting(
             call.respondText("Hello, 🌎!")
         }
         authenticate(FIREBASE_AUTH) {
-            get("/users/{userId}") {
-                val firebaseUser: FirebaseUser = call.principal() ?: return@get call.respond(HttpStatusCode.Unauthorized)
-                val user = getUser(firebaseUser.id).getOrNull() ?: return@get call.respond(HttpStatusCode.Unauthorized)
-                val pathUserId = call.parameters["userId"] ?: return@get call.respond(HttpStatusCode.BadRequest)
-                if (user.id != UserId(UUID.fromString(pathUserId))) {
-                    return@get call.respond(HttpStatusCode.Forbidden)
-                }
-                call.respond(user.toString())
-            }
             get("/users/authenticated") {
                 val firebaseUser: FirebaseUser = call.principal() ?: return@get call.respond(HttpStatusCode.Unauthorized)
-                val user = getUser(firebaseUser.id).getOrNull() ?: return@get call.respond(HttpStatusCode.Unauthorized)
-                call.respond(user.toString())
+                val user = getUser(firebaseUser.id).getOrNull() ?: return@get call.respond(HttpStatusCode.Forbidden)
+                return@get call.respond(HttpStatusCode.OK, user)
             }
             post("/users/create") {
                 val firebaseUser: FirebaseUser = call.principal() ?: return@post call.respond(HttpStatusCode.Unauthorized)
@@ -50,6 +41,15 @@ fun Application.configureRouting(
                         call.respond(HttpStatusCode.Conflict)
                     }
                 )
+            }
+            get("/users/{userId}") {
+                val firebaseUser: FirebaseUser = call.principal() ?: return@get call.respond(HttpStatusCode.Unauthorized)
+                val user = getUser(firebaseUser.id).getOrNull() ?: return@get call.respond(HttpStatusCode.Unauthorized)
+                val pathUserId = call.parameters["userId"] ?: return@get call.respond(HttpStatusCode.BadRequest)
+                if (user.id != UserId(UUID.fromString(pathUserId))) {
+                    return@get call.respond(HttpStatusCode.Forbidden)
+                }
+                call.respond(user)
             }
             get("/elections") {
                 val firebaseUser: FirebaseUser = call.principal() ?: return@get call.respond(HttpStatusCode.Unauthorized)

@@ -4,27 +4,19 @@ import com.frankegan.scottish_stv.data.ElectionsDataSource
 import com.frankegan.scottish_stv.data.FirebaseAdmin
 import com.frankegan.scottish_stv.data.PostgresDatabase
 import com.frankegan.scottish_stv.data.PostgresElectionsDataSource
-import com.frankegan.scottish_stv.plugins.configureContentNegotiation
-import com.frankegan.scottish_stv.plugins.configureFirebaseAuth
-import com.frankegan.scottish_stv.plugins.configureRouting
+import com.frankegan.scottish_stv.plugins.*
 import io.ktor.server.application.*
 import io.ktor.server.engine.*
 import io.ktor.server.netty.*
 
-fun main() {
-    val database = PostgresDatabase()
+fun main(args: Array<String>) = EngineMain.main(args)
+
+fun Application.module() {
+    println(environment.config.property("postgres.url").getString())
+    log.debug(environment.config.property("postgres.url").getString())
+    val connection = connectToPostgres()
+    val database = PostgresDatabase(connection)
     val electionsDataSource: ElectionsDataSource = PostgresElectionsDataSource(database)
-
-    embeddedServer(
-        Netty,
-        port = 8080,
-        host = "0.0.0.0",
-        module = { module(electionsDataSource) }
-    ).start(wait = true)
-}
-
-fun Application.module(electionsDataSource: ElectionsDataSource) {
-    FirebaseAdmin.init()
     configureContentNegotiation()
     configureFirebaseAuth()
     configureRouting(electionsDataSource)

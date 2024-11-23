@@ -104,6 +104,7 @@ value class UserId(
     override val id: UUID = UUID.randomUUID()
 ) : DatabaseIdEncoder
 
+@Serializable
 data class User(
     val id: UserId = UserId(),
     val name: String,

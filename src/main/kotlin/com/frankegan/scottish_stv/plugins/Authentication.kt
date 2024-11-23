@@ -1,13 +1,10 @@
 package com.frankegan.scottish_stv.plugins
 
-import com.frankegan.scottish_stv.data.ElectionsDataSource
+import com.frankegan.scottish_stv.data.FirebaseAdmin
 import com.frankegan.scottish_stv.model.FirebaseUser
 import com.frankegan.scottish_stv.model.FirebaseUserId
-import com.frankegan.scottish_stv.model.User
-import com.frankegan.scottish_stv.model.UserId
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseToken
-import io.ktor.client.engine.*
 import io.ktor.http.auth.*
 import io.ktor.server.application.*
 import io.ktor.server.auth.*
@@ -15,12 +12,12 @@ import io.ktor.server.request.*
 import io.ktor.server.response.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.util.*
 
 /**
  * Created by @author frankegan on 3/4/23.
  */
 fun Application.configureFirebaseAuth() {
+    FirebaseAdmin.init()
     install(Authentication) {
         firebase {
             validate { firebaseToken ->

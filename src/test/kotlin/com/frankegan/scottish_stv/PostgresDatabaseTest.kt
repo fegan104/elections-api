@@ -3,6 +3,7 @@ package com.frankegan.scottish_stv
 import com.frankegan.scottish_stv.data.PostgresDatabase
 import com.frankegan.scottish_stv.data.ElectionsDataSource
 import com.frankegan.scottish_stv.data.PostgresElectionsDataSource
+import com.frankegan.scottish_stv.data.createTables
 import com.frankegan.scottish_stv.domain.CountVotesUseCase
 import com.frankegan.scottish_stv.model.*
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -12,6 +13,7 @@ import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
+import java.sql.DriverManager
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -30,8 +32,11 @@ class PostgresDatabaseTest {
 
         @BeforeAll
         @JvmStatic
-        fun begin() {
-            database = PostgresDatabase()
+        fun begin() = runBlocking {
+            database = PostgresDatabase(
+                DriverManager.getConnection("jdbc:h2:mem:test;DB_CLOSE_DELAY=-1", "root", "")
+            )
+            database.createTables()
         }
 
         @AfterAll

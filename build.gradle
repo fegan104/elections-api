@@ -15,6 +15,11 @@ repositories {
     mavenCentral()
 }
 
+java {
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+}
+
 test {
     // Use the built-in JUnit support of Gradle.
     useJUnitPlatform()
@@ -30,6 +35,8 @@ dependencies {
     implementation("io.ktor:ktor-client-content-negotiation:$ktor_version")
     implementation("io.ktor:ktor-server-content-negotiation:$ktor_version")
     implementation("io.ktor:ktor-serialization-kotlinx-json:$ktor_version")
+    implementation("io.ktor:ktor-server-config-yaml:$ktor_version")
+    implementation("com.h2database:h2:2.3.232")
     implementation("ch.qos.logback:logback-classic:$logback_version")
     implementation('com.google.firebase:firebase-admin:9.1.1')
     testImplementation("io.ktor:ktor-server-tests-jvm:$ktor_version")

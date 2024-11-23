@@ -6,7 +6,6 @@ import com.frankegan.scottish_stv.model.toPgUUID
 import kotlinx.coroutines.*
 import java.io.Closeable
 import java.sql.Connection
-import java.sql.DriverManager
 import java.sql.ResultSet
 import java.sql.SQLException
 import java.sql.Timestamp
@@ -16,11 +15,7 @@ import java.util.concurrent.atomic.AtomicInteger
 /**
  * Created by @author frankegan on 8/5/22.
  */
-class PostgresDatabase: Closeable {
-    private val jdbcUrl = "jdbc:postgresql://localhost:5432/elections"
-
-    // get the connection
-    private val connection by lazy { DriverManager.getConnection(jdbcUrl, "postgres", "password") }
+class PostgresDatabase(private val connection: Connection): Closeable {
 
     @OptIn(DelicateCoroutinesApi::class)
     private val Dispatchers.TXN: CoroutineDispatcher by lazy {
@@ -86,7 +81,7 @@ class PostgresDatabase: Closeable {
 
     private fun Any?.databaseEncode(): Any? {
         return when(this) {
-            is DatabaseIdEncoder -> this.id.toPgUUID()
+            is DatabaseIdEncoder -> this.id//.toPgUUID()
             is Instant -> Timestamp(toEpochMilli())
             is FirebaseUserId -> this.id
             else -> this

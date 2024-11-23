@@ -14,6 +14,7 @@ class ApplicationTest {
     @Test
     fun testRoot() = testApplication {
         application {
+            connectToPostgres(true)
             configureContentNegotiation()
             configureFirebaseAuth()
             configureRouting(electionDataSource)
