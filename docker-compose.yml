@@ -8,6 +8,8 @@ services:
       - "8080:8080"
     networks:
       - app-network
+    environment:
+      POSTGRES_URL: jdbc:postgresql://db:5432/postgres
 
   db:
     image: postgres
