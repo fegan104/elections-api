@@ -64,9 +64,11 @@ fun Application.configureRouting(
                 )
             }
             get("/elections/{electionId}") {
-                val firebaseUser: FirebaseUser = call.principal() ?: return@get call.respond(HttpStatusCode.Unauthorized)
-                val electionId = ElectionId(UUID.fromString(call.parameters["electionId"]))
-                getElections(firebaseUser.id).mapCatching { result -> result.first { it.id == electionId } }.fold(
+                runCatching {
+                    ElectionId(UUID.fromString(call.parameters["electionId"]))
+                }.flatMap { electionId ->
+                    electionsDataSource.getElectionById(electionId)
+                }.fold(
                     onSuccess = { election ->
                         call.respond(election)
                     },
