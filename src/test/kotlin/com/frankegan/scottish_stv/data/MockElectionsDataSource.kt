@@ -58,7 +58,6 @@ object MockElectionsDataSource : ElectionsDataSource {
                                                 rank = ranking
                                             )
                                         }.sortedBy { it.rank },
-                                        resultReceiptId = null
                                     )
                                 )
                             } else {
@@ -83,6 +82,7 @@ object MockElectionsDataSource : ElectionsDataSource {
             Election(
                 id = electionId,
                 name = idsToFilenames[electionId]!!,
+                isOpen = false,
                 administrators = emptySet(),
                 candidates = getElectionCandidates(electionId).onFailure {
                     println(it.message)
@@ -110,19 +110,7 @@ object MockElectionsDataSource : ElectionsDataSource {
         }
     }
 
-    override suspend fun mostRecentReceipt(electionId: ElectionId): Result<ResultReceipt> {
-        TODO("Not yet implemented")
-    }
-
-    override suspend fun allResultsMatch(electionId: ElectionId): Boolean {
-        TODO("Not yet implemented")
-    }
-
     override suspend fun saveElection(election: Election) {
-        TODO("Not yet implemented")
-    }
-
-    override suspend fun saveBallot(electionId: ElectionId, ballot: Ballot) {
         TODO("Not yet implemented")
     }
 
@@ -148,10 +136,6 @@ object MockElectionsDataSource : ElectionsDataSource {
         TODO("Not yet implemented")
     }
 
-    override suspend fun updateReceipt(electionId: ElectionId, receipt: ResultReceipt) {
-        TODO("Not yet implemented")
-    }
-
     override suspend fun saveUser(user: FirebaseUser) {
         TODO("Not yet implemented")
     }
@@ -160,13 +144,9 @@ object MockElectionsDataSource : ElectionsDataSource {
         TODO("Not yet implemented")
     }
 
-    override suspend fun <T> transactionallyUpdateReceipt(
-        electionId: ElectionId,
-        block: (List<ElectionCandidate>, List<Ballot>) -> T
-    ): T {
-        return block(
-            getElectionCandidates(electionId).getOrElse { emptyList() },
-            getElectionBallots(electionId).getOrElse { emptyList() },
-        )
+    override suspend fun closeElection(electionId: ElectionId) = Unit
+
+    override suspend fun getVoters(electionId: ElectionId): Result<List<User>> {
+        return Result.success(emptyList())
     }
 }

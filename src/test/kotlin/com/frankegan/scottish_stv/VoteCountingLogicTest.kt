@@ -19,7 +19,6 @@ import kotlin.test.assertNotEquals
 @OptIn(ExperimentalCoroutinesApi::class)
 class VoteCountingLogicTest {
 
-    private val userId = UserId()
     private val electionsDataSource = MockElectionsDataSource
     private val countVotes = CountVotesUseCase(electionsDataSource)
 
@@ -32,7 +31,7 @@ class VoteCountingLogicTest {
 
     @Test
     fun test_abc_1() = runTest {
-        val (winners, exhaustedVotes) = countVotes(userId, MockElectionsDataSource.abc, numWinners = 1).getOrThrow()
+        val (winners, exhaustedVotes) = countVotes(MockElectionsDataSource.abc, numWinners = 1).getOrThrow().winners!!
         assertEquals(1, winners.size)
         assertEquals(CandidateId(UUID.fromString("e4349d0d-bd0c-4943-8db3-808536e99805")), winners[0].candidate.id)
         assertEquals(60_000, winners[0].votes)
@@ -41,7 +40,7 @@ class VoteCountingLogicTest {
 
     @Test
     fun test_abc_2() = runTest {
-        val (winners, exhaustedVotes) = countVotes(userId, MockElectionsDataSource.abc, numWinners = 2).getOrThrow()
+        val (winners, exhaustedVotes) = countVotes(MockElectionsDataSource.abc, numWinners = 2).getOrThrow().winners!!
         assertEquals(2, winners.size)
 
         assertEquals(CandidateId(UUID.fromString("e4349d0d-bd0c-4943-8db3-808536e99805")), winners[0].candidate.id)
@@ -54,10 +53,9 @@ class VoteCountingLogicTest {
     @Test
     fun test_bookclub() = runTest {
         val (winners, exhaustedVotes) = countVotes(
-            userId,
             MockElectionsDataSource.book_club_responses,
             numWinners = 1
-        ).getOrThrow()
+        ).getOrThrow().winners!!
         assertEquals(1, winners.size)
         assertEquals(
             CandidateId(UUID.fromString("1c335fb4-bbd1-414b-a85d-1e4edf8a7272")),
@@ -69,10 +67,9 @@ class VoteCountingLogicTest {
     @Test
     fun test_elections() = runTest {
         val (winners, exhaustedVotes) = countVotes(
-            userId,
             MockElectionsDataSource.elections,
             numWinners = 1
-        ).getOrThrow()
+        ).getOrThrow().winners!!
         assertEquals(1, winners.size)
         assertEquals(40_000, winners.maxOf { it.votes })
         assertEquals(0, exhaustedVotes)
@@ -81,10 +78,9 @@ class VoteCountingLogicTest {
     @Test
     fun test_tie() = runTest {
         val (winners, _) = countVotes(
-            userId,
             MockElectionsDataSource.tie,
             numWinners = 1
-        ).getOrThrow()
+        ).getOrThrow().winners!!
         assertEquals(1, winners.size)
         assertEquals(60_000, winners.maxOrNull()!!.votes)
     }
@@ -92,10 +88,9 @@ class VoteCountingLogicTest {
     @Test
     fun test_7_way_3() = runTest {
         val (winners, _) = countVotes(
-            userId,
             MockElectionsDataSource.seven_way,
             numWinners = 3
-        ).getOrThrow()
+        ).getOrThrow().winners!!
         val acceptableNames = listOf(
             CandidateId(UUID.fromString("744cdf5d-f86d-495d-bd94-c77ae32ee4ca")),
             CandidateId(UUID.fromString("c31c4fdd-0dc6-44a5-bd9c-5ec9d71224a1")),
@@ -111,10 +106,9 @@ class VoteCountingLogicTest {
     @Test
     fun test_7_way_1() = runTest {
         val (winners, _) = countVotes(
-            userId,
             MockElectionsDataSource.seven_way,
             numWinners = 1
-        ).getOrThrow()
+        ).getOrThrow().winners!!
         assertEquals(1, winners.size)
         assertEquals(CandidateId(UUID.fromString("bfcb1940-f474-4e0e-ace9-ec5ecb2bb293")), winners[0].candidate.id)
     }

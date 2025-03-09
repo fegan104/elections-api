@@ -2,7 +2,6 @@ package com.frankegan.scottish_stv.data
 
 import com.frankegan.scottish_stv.model.DatabaseIdEncoder
 import com.frankegan.scottish_stv.model.FirebaseUserId
-import com.frankegan.scottish_stv.model.toPgUUID
 import kotlinx.coroutines.*
 import java.io.Closeable
 import java.sql.Connection
@@ -81,7 +80,7 @@ class PostgresDatabase(private val connection: Connection): Closeable {
 
     private fun Any?.databaseEncode(): Any? {
         return when(this) {
-            is DatabaseIdEncoder -> this.id//.toPgUUID()
+            is DatabaseIdEncoder -> this.id
             is Instant -> Timestamp(toEpochMilli())
             is FirebaseUserId -> this.id
             else -> this

@@ -32,11 +32,13 @@ class PostgresDatabaseTest {
 
         @BeforeAll
         @JvmStatic
-        fun begin() = runBlocking {
-            database = PostgresDatabase(
-                DriverManager.getConnection("jdbc:h2:mem:test;DB_CLOSE_DELAY=-1", "root", "")
-            )
-            database.createTables()
+        fun begin() {
+            runBlocking {
+                database = PostgresDatabase(
+                    DriverManager.getConnection("jdbc:h2:mem:test;DB_CLOSE_DELAY=-1", "root", "")
+                )
+                database.createTables()
+            }
         }
 
         @AfterAll
@@ -102,6 +104,67 @@ class PostgresDatabaseTest {
     }
 
     @Test
+    fun `Insert an Election & a Ballot`() = runTest {
+        // Define Unique Id
+        val legElectionId = ElectionId()
+        val redId = CandidateId()
+        val natId = CandidateId()
+        val grnId = CandidateId()
+
+        //Save Election Admin user account
+        val adminId = UserId()
+        val admin = User(adminId, "Admin")
+        electionsDataSource.saveUser(admin)
+
+        //Save Legislative Election + Candidates
+        val election = Election(
+            legElectionId,
+            name = "Legislative",
+            administrators = setOf(admin.id),
+            candidates = setOf(
+                ElectionCandidate(
+                    redId,
+                    electionId = legElectionId,
+                    name = "Reds",
+                ),
+                ElectionCandidate(
+                    natId,
+                    electionId = legElectionId,
+                    name = "Nationalists",
+                ),
+                ElectionCandidate(
+                    grnId,
+                    electionId = legElectionId,
+                    name = "Greens",
+                ),
+            ),
+        )
+        electionsDataSource.saveElection(election)
+
+        //Insert Ballots
+        Ballot(
+            rankings = listOf(
+                BallotRanking(candidateId = redId, rank = 1),
+                BallotRanking(candidateId = natId, rank = 2),
+                BallotRanking(candidateId = grnId, rank = 3),
+            )
+        ).let {
+            val voter = User(name = "one")
+            electionsDataSource.saveUser(voter)
+            electionsDataSource.saveRankVoteBallot(legElectionId, voter.id, it)
+        }
+
+        //Assert state with one vote
+        electionsDataSource.closeElection(election.id)
+        val (winners, _) = countVotes(legElectionId, 1).getOrThrow().winners!!
+        assertEquals(1, electionsDataSource.getElectionBallots(legElectionId).getOrThrow().size)
+        assertEquals(1, winners.size)
+        assertEquals(redId, winners.first().candidate.id)
+        tearDownElection(electionsDataSource, legElectionId, adminId)
+    }
+
+
+    @Test
     fun `Insert an Election & Ballots`() = runTest {
         // Define Unique Id
         val legElectionId = ElectionId()
@@ -147,16 +210,11 @@ class PostgresDatabaseTest {
                 BallotRanking(candidateId = grnId, rank = 3),
             )
         ).let {
-            electionsDataSource.saveBallot(legElectionId, it)
+            val voter = User(name = "one")
+            electionsDataSource.saveUser(voter)
+            electionsDataSource.saveRankVoteBallot(legElectionId, voter.id, it)
         }
 
-        //Assert state with one vote
-        val (winners, exhausted) = countVotes(adminId, legElectionId, 1).getOrThrow()
-        assertEquals(1, electionsDataSource.getElectionBallots(legElectionId).getOrThrow().size)
-        assertEquals(1, winners.size)
-        assertEquals(redId, winners.first().candidate.id)
-
-        //Add more ballots
         Ballot(
             rankings = listOf(
                 BallotRanking(candidateId = redId, rank = 1),
@@ -164,7 +222,9 @@ class PostgresDatabaseTest {
                 BallotRanking(candidateId = natId, rank = 3),
             )
         ).let {
-            electionsDataSource.saveBallot(legElectionId, it)
+            val voter = User(name = "two")
+            electionsDataSource.saveUser(voter)
+            electionsDataSource.saveRankVoteBallot(legElectionId, voter.id, it)
         }
         Ballot(
             rankings = listOf(
@@ -172,15 +232,53 @@ class PostgresDatabaseTest {
                 BallotRanking(candidateId = redId, rank = 2),
             )
         ).let {
-            electionsDataSource.saveBallot(legElectionId, it)
+            val voter = User(name = "three")
+            electionsDataSource.saveUser(voter)
+            electionsDataSource.saveRankVoteBallot(legElectionId, voter.id, it)
         }
 
         //Assert state with new ballots added
-        val (newWinners, _) = countVotes(adminId, legElectionId, 2).getOrThrow()
+        electionsDataSource.closeElection(election.id)
+        val (newWinners, _) = countVotes(legElectionId, 2).getOrThrow().winners!!
         assertEquals(2, newWinners.size)
         assertEquals(redId, newWinners.first().candidate.id)
         assertEquals(natId, newWinners.last().candidate.id)
         tearDownElection(electionsDataSource, legElectionId, adminId)
+    }
+
+    @Test
+    fun `Cannot vote in Closed Election`() = runTest {
+        val legElectionId = ElectionId()
+        val adminId = UserId()
+        val admin = User(adminId, "Admin")
+        electionsDataSource.saveUser(admin)
+        val election = Election(
+            legElectionId,
+            name = "Legislative",
+            administrators = setOf(admin.id),
+            candidates = setOf(
+                ElectionCandidate(
+                    electionId = legElectionId,
+                    name = "Reds",
+                ),
+                ElectionCandidate(
+                    electionId = legElectionId,
+                    name = "Nationalists",
+                ),
+                ElectionCandidate(
+                    electionId = legElectionId,
+                    name = "Greens",
+                ),
+            ),
+        )
+        electionsDataSource.saveElection(election)
+        electionsDataSource.closeElection(election.id)
+        val voteResult = runCatching {
+            electionsDataSource.saveRankVoteBallot(legElectionId, adminId, Ballot(rankings = emptyList()))
+        }
+
+        assertThrows<Exception> { throw voteResult.exceptionOrNull()!! }
+        assertEquals("You cannot vote in a closed election.", voteResult.exceptionOrNull()!!.message)
     }
 
     @Test
@@ -251,7 +349,7 @@ class PostgresDatabaseTest {
               ),
             ),
         )
-        electionsDataSource.saveBallot(electionId, ballot)
+        electionsDataSource.saveRankVoteBallot(electionId, admin.id, ballot)
 
         //Confirm there's only one candidate
         val allBallots = electionsDataSource.getElectionBallots(electionId).getOrThrow()
@@ -353,72 +451,6 @@ class PostgresDatabaseTest {
         assertEquals(1, queriedBallot.rankings.first().rank)
         tearDownElection(electionsDataSource, electionId, admin.id)
         electionsDataSource.deleteUser(voter.id)
-
-        //Confirm the ranked voter ballot is deleted
-        assertThrows<EmptyResultSetException> {
-            runBlocking {
-                electionsDataSource.getElectionBallots(electionId).getOrThrow()
-            }
-        }
-    }
-
-    @Test
-    fun `All Receipts Match`() = runTest {
-        //Save Election Admin user account
-        val admin = User(name = "Admin")
-        electionsDataSource.saveUser(admin)
-
-        //Save Election Model
-        val electionId = ElectionId()
-        val candidate = ElectionCandidate(
-            electionId = electionId,
-            name = "",
-        )
-        val election = Election(
-            id = electionId,
-            name = "Foo Bar",
-            administrators = setOf(admin.id),
-            candidates = setOf(candidate),
-        )
-        electionsDataSource.saveElection(election)
-
-        //Save Ballot
-        val ballot = Ballot(
-            rankings = listOf(
-                BallotRanking(
-                    candidateId = candidate.id,
-                    rank = 1,
-                ),
-            ),
-        )
-        electionsDataSource.saveBallot(electionId, ballot)
-
-        //Save Result Receipt
-        val receipt = ResultReceipt()
-        electionsDataSource.updateReceipt(electionId, receipt)
-
-        //Confirm the elections voters, candidates, and rankings are correct
-        val queriedBallot = electionsDataSource.getElectionBallots(electionId).getOrThrow().first()
-        val queriedReceipt = electionsDataSource.mostRecentReceipt(electionId).getOrThrow()
-        assertEquals(receipt.id, queriedBallot.resultReceiptId)
-        assertEquals(receipt.id, queriedReceipt.id)
-        assertEquals(queriedBallot.resultReceiptId, queriedReceipt.id)
-        assertTrue(electionsDataSource.allResultsMatch(electionId))
-
-        //Save Another Ballot
-        val anotherBallot = Ballot(
-            rankings = listOf(
-                BallotRanking(
-                    candidateId = candidate.id,
-                    rank = 1,
-                ),
-            ),
-        )
-        electionsDataSource.saveBallot(electionId, anotherBallot)
-
-        //Confirm the receipts no longer match because we have a new ballot
-        assertFalse(electionsDataSource.allResultsMatch(electionId))
-        tearDownElection(electionsDataSource, electionId, admin.id)
 
         //Confirm the ranked voter ballot is deleted
         assertThrows<EmptyResultSetException> {

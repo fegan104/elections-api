@@ -12,7 +12,6 @@ import java.util.*
 @Serializable
 data class CreateElectionRequest(
     val name: String,
-    val administrators: Set<UserId>,
     val candidates: Set<String>,
 )
 
@@ -38,4 +37,11 @@ object UUIDSerializer : KSerializer<UUID> {
 data class Winners(
     val winners: List<CandidateResult>,
     val exhausted: Long,
+)
+
+@Serializable
+data class ElectionsWinnersResponse(
+    val election: Election,
+    val voters: List<User>,
+    val winners: Winners? = null,
 )

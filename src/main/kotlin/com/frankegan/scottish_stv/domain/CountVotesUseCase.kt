@@ -13,18 +13,27 @@ import kotlin.math.floor
 class CountVotesUseCase(private val electionsDataSource: ElectionsDataSource) {
 
     suspend operator fun invoke(
-        userId: UserId,
         electionId: ElectionId,
         numWinners: Int,
-    ): Result<Winners> = runCatching {
-        val hasPermission = userCanReadElection(electionsDataSource, userId, electionId)
-        if (!hasPermission) {
-            error("Unauthorized")
+    ): Result<ElectionsWinnersResponse> = runCatching {
+        val election = electionsDataSource.getElectionById(electionId).getOrThrow()
+        val voters = electionsDataSource.getVoters(electionId).getOrThrow()
+        if (election.isOpen) {
+            return@runCatching ElectionsWinnersResponse(
+                election = election,
+                voters = voters,
+            )
         }
 
-        electionsDataSource.transactionallyUpdateReceipt(electionId) { candidates, ballots ->
-            countVotes(electionId, candidates, ballots, numWinners)
-        }
+        val candidates = electionsDataSource.getElectionCandidates(electionId).getOrElse { emptyList() }
+        val ballots = electionsDataSource.getElectionBallots(electionId).getOrElse { emptyList() }
+        val winners = countVotes(electionId, candidates, ballots, numWinners)
+
+        ElectionsWinnersResponse(
+            election = election,
+            voters = voters,
+            winners = winners,
+        )
     }
 }
 
@@ -117,16 +126,13 @@ private fun awardFirstPref(
     return candidates
 }
 
-private suspend fun userCanReadElection(
+private suspend fun isElectionOpen(
     electionsDataSource: ElectionsDataSource,
-    userId: UserId,
     electionId: ElectionId,
 ): Boolean {
-    return electionsDataSource.getElectionsForUser(userId).fold(
-        onSuccess = { usersElections ->
-            electionId in usersElections.map { it.id }
-        },
-        onFailure = { false }
+    return electionsDataSource.getElectionById(electionId).fold(
+        onSuccess = { election -> election.isOpen },
+        onFailure = { false },
     )
 }
 
@@ -163,7 +169,7 @@ private fun distributeSurplus(
 }
 
 /**
- * Returns: A list of [Candidates] with the lowest vote
+ * Returns: A list of [Candidate]s with the lowest vote
  * getting [Candidate] removed.
  */
 private fun redistributeLoser(candidates: MutableList<Candidate>, exhausted: Candidate): MutableList<Candidate> {

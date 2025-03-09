@@ -17,9 +17,6 @@ fun ResultSet.parseToBallot(): Ballot {
                 rank = getInt(4),
             )
         ),
-        resultReceiptId = getString(5)?.let { uuid ->
-            ResultReceiptId(UUID.fromString(uuid))
-        },
     )
 }
 
@@ -35,16 +32,17 @@ fun ResultSet.parseToElection(): Election {
     return Election(
         id = ElectionId(UUID.fromString(getString(1))),
         name = getString(2),
+        isOpen = getBoolean(3),
         administrators = setOf(
-            UserId(UUID.fromString(getString(3)))
+            UserId(UUID.fromString(getString(4)))
         ),
-        voters = getString(4)?.let { voterId ->
+        voters = getString(5)?.let { voterId ->
             setOf(UserId(UUID.fromString(voterId)))
         } ?: emptySet(),
         candidates = setOf(
             ElectionCandidate(
-                id = CandidateId(UUID.fromString(getString(5))),
-                electionId = ElectionId(UUID.fromString(getString(6))),
+                id = CandidateId(UUID.fromString(getString(6))),
+                electionId = ElectionId(UUID.fromString(getString(7))),
                 name = getString(7),
             )
         )
@@ -74,12 +72,5 @@ fun ResultSet.parseToUser(): User {
     return User(
         id = UserId(UUID.fromString(getString(1))),
         name = getString(2),
-    )
-}
-
-fun ResultSet.parseToResultReceipt(): ResultReceipt {
-    return ResultReceipt(
-        id = ResultReceiptId(UUID.fromString(getString(1))),
-        timestamp = getTimestamp(2).toInstant(),
     )
 }

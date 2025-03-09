@@ -11,7 +11,11 @@ class PostgresElectionsDataSource(private val database: PostgresDatabase) : Elec
     override suspend fun getElectionBallots(electionId: ElectionId): Result<List<Ballot>> {
         return database.createQuery(
             """
-            SELECT Ballots.id, BallotRankings.id, BallotRankings.candidateId, ranking, resultReceiptId
+            SELECT 
+                Ballots.id, 
+                BallotRankings.id, 
+                BallotRankings.candidateId, 
+                ranking
             FROM Ballots
               JOIN BallotRankings ON Ballots.id = BallotRankings.ballotId
               INNER JOIN Candidates ON BallotRankings.candidateId = Candidates.id
@@ -36,6 +40,7 @@ class PostgresElectionsDataSource(private val database: PostgresDatabase) : Elec
             SELECT 
                 Administrators.electionId, 
                 Elections.name, 
+                Elections.isOpen, 
                 Administrators.id,
                 Voters.userId,
                 Candidates.id,
@@ -74,7 +79,8 @@ class PostgresElectionsDataSource(private val database: PostgresDatabase) : Elec
             """
             SELECT 
                 Elections.id, 
-                Elections.name, 
+                Elections.name,
+                Elections.isOpen,
                 Administrators.userId,
                 Voters.userId,
                 Candidates.id,
@@ -96,54 +102,15 @@ class PostgresElectionsDataSource(private val database: PostgresDatabase) : Elec
         }
     }
 
-    override suspend fun mostRecentReceipt(electionId: ElectionId): Result<ResultReceipt> {
-        return database.createQuery(
-            """
-            SELECT id, timestamp
-            FROM ResultReceipts
-            WHERE electionId = ?
-            ORDER BY timestamp DESC
-            LIMIT 1
-            """,
-            electionId
-        ) { result ->
-            result.buildSingleResult {
-                parseToResultReceipt()
-            }
-        }
-    }
-
-    override suspend fun allResultsMatch(electionId: ElectionId): Boolean {
-        return database.withTransaction {
-            val numReceiptGroups: Int = database.createQuery(
-                """
-                SELECT Count(*) 
-                FROM (
-                    SELECT COUNT(*) 
-                    FROM Ballots
-                    WHERE electionId = ?
-                    GROUP BY resultReceiptId
-                ) as Groups
-                """,
-                electionId
-            ) { result ->
-                result.buildSingleResult {
-                    this.getInt(1)
-                }
-            }.getOrThrow()
-
-            numReceiptGroups == 1
-        }
-    }
-
     override suspend fun saveElection(election: Election) {
         database.withTransaction {
             executeQuery(
                 """
-                INSERT INTO Elections (id, name) VALUES (?, ?)
+                INSERT INTO Elections (id, name, isOpen) VALUES (?, ?, ?)
                 """,
                 election.id,
                 election.name,
+                election.isOpen,
             )
 
             for (candidate in election.candidates) {
@@ -170,30 +137,38 @@ class PostgresElectionsDataSource(private val database: PostgresDatabase) : Elec
         }
     }
 
-    override suspend fun saveBallot(electionId: ElectionId, ballot: Ballot) {
+    override suspend fun closeElection(electionId: ElectionId) {
         database.withTransaction {
             executeQuery(
-                """
-                INSERT INTO Ballots (id, electionId, resultReceiptId) VALUES (?, ?, ?)
-                """,
-                ballot.id,
+                "UPDATE Elections SET isOpen = false WHERE id = ?",
                 electionId,
-                ballot.resultReceiptId,
             )
-
-            for (ranking in ballot.rankings) {
-                executeQuery(
-                    """
-                    INSERT INTO BallotRankings (id, ballotId, candidateId, ranking) VALUES (?, ?, ?, ?)
-                    """,
-                    ranking.id,
-                    ballot.id,
-                    ranking.candidateId,
-                    ranking.rank,
-                )
-            }
         }
     }
+
+//    override suspend fun saveBallot(electionId: ElectionId, ballot: Ballot) {
+//        database.withTransaction {
+//            executeQuery(
+//                """
+//                INSERT INTO Ballots (id, electionId) VALUES (?, ?)
+//                """,
+//                ballot.id,
+//                electionId,
+//            )
+//
+//            for (ranking in ballot.rankings) {
+//                executeQuery(
+//                    """
+//                    INSERT INTO BallotRankings (id, ballotId, candidateId, ranking) VALUES (?, ?, ?, ?)
+//                    """,
+//                    ranking.id,
+//                    ballot.id,
+//                    ranking.candidateId,
+//                    ranking.rank,
+//                )
+//            }
+//        }
+//    }
 
     override suspend fun saveUser(user: User) {
         database.executeQuery(
@@ -266,28 +241,12 @@ class PostgresElectionsDataSource(private val database: PostgresDatabase) : Elec
         )
     }
 
-    override suspend fun updateReceipt(electionId: ElectionId, receipt: ResultReceipt) {
-        database.withTransaction {
-            database.executeQuery(
-                """
-                INSERT INTO ResultReceipts (id, timestamp, electionId) VALUES (?, ?, ?)
-                """,
-                receipt.id,
-                receipt.timestamp,
-                electionId
-            )
-            database.executeQuery(
-                """
-                UPDATE Ballots SET resultReceiptId = ? WHERE electionId = ?
-                """,
-                receipt.id,
-                electionId,
-            )
-        }
-    }
-
     override suspend fun saveRankVoteBallot(electionId: ElectionId, voterId: UserId, ballot: Ballot) {
         database.withTransaction {
+            val electionIsClosed = getElectionById(electionId).map { !it.isOpen }.getOrThrow()
+            if (electionIsClosed) {
+                error("You cannot vote in a closed election.")
+            }
             //Insert ballot
             executeQuery(
                 """
@@ -320,25 +279,21 @@ class PostgresElectionsDataSource(private val database: PostgresDatabase) : Elec
         }
     }
 
-    /**
-     * Begins a SQL transaction that composes all the candidates and ballots
-     * for an election then executes the given block and finally inserts a new
-     * result receipt and updates the ballots with the new result receipt.
-     */
-    override suspend fun <T> transactionallyUpdateReceipt(
-        electionId: ElectionId,
-        block: (List<ElectionCandidate>, List<Ballot>) -> T
-    ): T {
+    override suspend fun getVoters(electionId: ElectionId): Result<List<User>> {
         return database.withTransaction {
-            val candidates = getElectionCandidates(electionId).getOrElse { emptyList() }
-            val ballots = getElectionBallots(electionId).getOrElse { emptyList() }
-
-            val result = block(candidates, ballots)
-
-            val newReceipt = ResultReceipt()
-            updateReceipt(electionId, newReceipt)
-
-            result
+            createQuery(
+                """
+                SELECT
+                    Users.id,
+                    Users.name
+                FROM Voters 
+                    JOIN Users ON Voters.userId = Users.id
+                WHERE electionId = ?
+                """,
+                electionId
+            ) { results ->
+                results.buildResultList { parseToUser() }
+            }
         }
     }
 }

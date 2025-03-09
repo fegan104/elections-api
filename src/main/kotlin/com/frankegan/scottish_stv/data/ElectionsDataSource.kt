@@ -15,13 +15,9 @@ interface ElectionsDataSource {
 
     suspend fun getElectionCandidates(electionId: ElectionId): Result<List<ElectionCandidate>>
 
-    suspend fun mostRecentReceipt(electionId: ElectionId): Result<ResultReceipt>
-
-    suspend fun allResultsMatch(electionId: ElectionId): Boolean
-
     suspend fun saveElection(election: Election)
 
-    suspend fun saveBallot(electionId: ElectionId, ballot: Ballot)
+    suspend fun closeElection(electionId: ElectionId)
 
     suspend fun saveUser(user: User)
 
@@ -35,9 +31,7 @@ interface ElectionsDataSource {
 
     suspend fun deleteElection(electionId: ElectionId)
 
-    suspend fun updateReceipt(electionId: ElectionId, receipt: ResultReceipt)
-
     suspend fun saveRankVoteBallot(electionId: ElectionId, voterId: UserId, ballot: Ballot)
 
-    suspend fun <T> transactionallyUpdateReceipt(electionId: ElectionId, block: (List<ElectionCandidate>, List<Ballot>) -> T): T
+    suspend fun getVoters(electionId: ElectionId): Result<List<User>>
 }

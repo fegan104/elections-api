@@ -9,6 +9,7 @@ import io.ktor.server.response.*
 import io.ktor.server.application.*
 import io.ktor.server.auth.*
 import io.ktor.server.request.*
+import io.ktor.util.logging.*
 import java.util.*
 
 fun Application.configureRouting(
@@ -34,6 +35,23 @@ fun Application.configureRouting(
                 },
                 onFailure = {
                     call.respond(HttpStatusCode.NoContent)
+                }
+            )
+        }
+        get("/elections/results") {
+            val numWinners = call.request.queryParameters["numWinners"]?.toIntOrNull() ?: return@get call.respond(
+                HttpStatusCode.BadRequest
+            )
+            val electionId = ElectionId(call.request.queryParameters["electionId"]) ?: return@get call.respond(
+                HttpStatusCode.BadRequest
+            )
+
+            countVotes(electionId, numWinners).fold(
+                onSuccess = { winners ->
+                    call.respond(winners)
+                },
+                onFailure = {
+                    call.respond(HttpStatusCode.Unauthorized)
                 }
             )
         }
@@ -102,7 +120,7 @@ fun Application.configureRouting(
                             name = candidateName,
                         )
                     }.toSet(),
-                    administrators = createElectionRequest.administrators + user.id,
+                    administrators = setOf(user.id),
                 )
                 electionsDataSource.saveElection(newElection)
                 call.respond(HttpStatusCode.Created, newElection)
@@ -113,7 +131,7 @@ fun Application.configureRouting(
                 val user = electionsDataSource.getUser(firebaseUser.id).getOrThrow()
                 val electionId = call.request.queryParameters["electionId"]
                     ?.let { ElectionId(UUID.fromString(it)) }
-                    ?: return@post call.respond(HttpStatusCode.Unauthorized)
+                    ?: return@post call.respond(HttpStatusCode.BadRequest)
 
                 val voteRequests: List<RankedVoteRequest> = try {
                     call.receive()
@@ -133,27 +151,28 @@ fun Application.configureRouting(
                     onFailure = { call.respond(HttpStatusCode.InternalServerError) }
                 )
             }
-            get("/elections/results") {
+            post("/elections/close") {
                 val firebaseUser: FirebaseUser =
-                    call.principal() ?: return@get call.respond(HttpStatusCode.Unauthorized)
-                val user = electionsDataSource.getUser(firebaseUser.id).getOrNull() ?: return@get call.respond(
-                    HttpStatusCode.Unauthorized
-                )
+                    call.principal() ?: return@post call.respond(HttpStatusCode.Unauthorized)
+                val user = electionsDataSource.getUser(firebaseUser.id).getOrThrow()
+                val electionId = call.request.queryParameters["electionId"]
+                    ?.let { ElectionId(UUID.fromString(it)) }
+                    ?: return@post call.respond(HttpStatusCode.BadRequest)
 
-                val numWinners = call.request.queryParameters["numWinners"]?.toIntOrNull() ?: return@get call.respond(
-                    HttpStatusCode.BadRequest
-                )
-                val electionId = ElectionId(call.request.queryParameters["electionId"]) ?: return@get call.respond(
-                    HttpStatusCode.BadRequest
-                )
-
-                countVotes(user.id, electionId, numWinners).fold(
-                    onSuccess = { winners ->
-                        call.respond(winners)
+                electionsDataSource.getElectionsForUser(user.id).mapCatching { elections ->
+                    elections.first { it.id == electionId }
+                }.mapCatching { election ->
+                    if (election.isOpen) {
+                        electionsDataSource.closeElection(election.id)
+                    }
+                }.fold(
+                    onSuccess = {
+                        call.respond(HttpStatusCode.OK)
                     },
                     onFailure = {
-                        call.respond(HttpStatusCode.Unauthorized)
-                    }
+                        application.log.error(it)
+                        call.respond(HttpStatusCode.InternalServerError)
+                    },
                 )
             }
         }

@@ -27,6 +27,7 @@ value class ElectionId(
 data class Election(
     val id: ElectionId = ElectionId(),
     val name: String,
+    val isOpen: Boolean = true,
     val administrators: Set<UserId>,
     val candidates: Set<ElectionCandidate>,
     val voters: Set<UserId> = emptySet(),
@@ -44,18 +45,6 @@ data class ElectionCandidate(
     val id: CandidateId = CandidateId(),
     val electionId: ElectionId,
     val name: String,
-)
-
-@Serializable
-@JvmInline
-value class ResultReceiptId(
-    @Serializable(with = UUIDSerializer::class)
-    override val id: UUID = UUID.randomUUID()
-) : DatabaseIdEncoder
-
-data class ResultReceipt(
-    val id: ResultReceiptId = ResultReceiptId(),
-    val timestamp: Instant = Instant.now(),
 )
 
 @Serializable
@@ -79,7 +68,6 @@ value class BallotId(
 data class Ballot(
     val id: BallotId = BallotId(),
     val rankings: List<BallotRanking> = emptyList(),
-    val resultReceiptId: ResultReceiptId? = null,
 )
 
 @Serializable
@@ -109,13 +97,6 @@ data class User(
     val id: UserId = UserId(),
     val name: String,
 ) : Principal
-
-fun UUID.toPgUUID(): PGobject {
-    return PGobject().apply {
-        type = "uuid"
-        value = this@toPgUUID.toString()
-    }
-}
 
 interface DatabaseIdEncoder {
     val id: UUID
