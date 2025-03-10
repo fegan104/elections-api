@@ -51,7 +51,8 @@ fun Application.configureRouting(
                     call.respond(winners)
                 },
                 onFailure = {
-                    call.respond(HttpStatusCode.Unauthorized)
+                    application.log.error(it)
+                    call.respond(HttpStatusCode.InternalServerError)
                 }
             )
         }
@@ -152,12 +153,14 @@ fun Application.configureRouting(
                 )
             }
             post("/elections/close") {
-                val firebaseUser: FirebaseUser =
-                    call.principal() ?: return@post call.respond(HttpStatusCode.Unauthorized)
+                val firebaseUser: FirebaseUser = call.principal() ?: return@post call.respond(
+                    HttpStatusCode.Unauthorized
+                )
                 val user = electionsDataSource.getUser(firebaseUser.id).getOrThrow()
                 val electionId = call.request.queryParameters["electionId"]
                     ?.let { ElectionId(UUID.fromString(it)) }
                     ?: return@post call.respond(HttpStatusCode.BadRequest)
+                val numWinners = call.request.queryParameters["numWinners"]?.toIntOrNull()
 
                 electionsDataSource.getElectionsForUser(user.id).mapCatching { elections ->
                     elections.first { it.id == electionId }
@@ -167,7 +170,17 @@ fun Application.configureRouting(
                     }
                 }.fold(
                     onSuccess = {
-                        call.respond(HttpStatusCode.OK)
+                        if (numWinners != null) {
+                            countVotes(electionId, numWinners).fold(
+                                onSuccess = { winners -> call.respond(winners) },
+                                onFailure = {
+                                    application.log.error(it)
+                                    call.respond(HttpStatusCode.InternalServerError)
+                                }
+                            )
+                        } else {
+                            call.respond(HttpStatusCode.OK)
+                        }
                     },
                     onFailure = {
                         application.log.error(it)

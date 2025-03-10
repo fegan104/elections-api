@@ -17,7 +17,7 @@ class CountVotesUseCase(private val electionsDataSource: ElectionsDataSource) {
         numWinners: Int,
     ): Result<ElectionsWinnersResponse> = runCatching {
         val election = electionsDataSource.getElectionById(electionId).getOrThrow()
-        val voters = electionsDataSource.getVoters(electionId).getOrThrow()
+        val voters = electionsDataSource.getVoters(electionId).getOrElse { emptyList() }
         if (election.isOpen) {
             return@runCatching ElectionsWinnersResponse(
                 election = election,

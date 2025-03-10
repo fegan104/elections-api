@@ -43,7 +43,7 @@ fun ResultSet.parseToElection(): Election {
             ElectionCandidate(
                 id = CandidateId(UUID.fromString(getString(6))),
                 electionId = ElectionId(UUID.fromString(getString(7))),
-                name = getString(7),
+                name = getString(8),
             )
         )
     )
