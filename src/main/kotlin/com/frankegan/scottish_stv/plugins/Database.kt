@@ -18,21 +18,13 @@ import java.sql.DriverManager
  * Then, you would be able to edit your url,  which is usually "jdbc:postgresql://host:port/database", as well as
  * user and password values.
  *
- *
- * @param embedded -- if `true` defaults to an embedded database for tests that runs locally in the same process.
- * In this case you don't have to provide any parameters in configuration file, and you don't have to run a process.
- *
  * @return [Connection] that represent connection to the database. Please, don't forget to close this connection when
  * your application shuts down by calling [Connection.close]
  * */
-fun Application.connectToPostgres(embedded: Boolean = false): Connection {
-    if (embedded) {
-        return DriverManager.getConnection("jdbc:h2:mem:test;DB_CLOSE_DELAY=-1", "root", "")
-    } else {
-        val url = environment.config.property("postgres.url").getString()
-        val user = environment.config.property("postgres.user").getString()
-        val password = environment.config.property("postgres.password").getString()
+fun Application.connectToPostgres(): Connection {
+    val url = environment.config.property("postgres.url").getString()
+    val user = environment.config.property("postgres.user").getString()
+    val password = environment.config.property("postgres.password").getString()
 
-        return DriverManager.getConnection(url, user, password)
-    }
+    return DriverManager.getConnection(url, user, password)
 }
