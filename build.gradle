@@ -23,7 +23,9 @@ test {
 }
 
 dependencies {
-    implementation('org.postgresql:postgresql:42.5.4')
+    implementation('org.postgresql:postgresql:42.7.2')
+//    implementation('com.google.cloud.sql:jdbc-socket-factory:1.15.0')
+    implementation('com.google.cloud.sql:postgres-socket-factory:1.24.0')
     implementation("io.ktor:ktor-server-auth-jvm:$ktor_version")
     implementation("io.ktor:ktor-server-core-jvm:$ktor_version")
     implementation("io.ktor:ktor-client-core-jvm:$ktor_version")
