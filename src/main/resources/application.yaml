@@ -3,8 +3,8 @@ ktor:
     modules:
       - com.frankegan.scottish_stv.ApplicationKt.module
   deployment:
-    port: 8080
+    port: "$PORT:8080"
 postgres:
-  url: "$POSTGRES_URL"
-  user: "postgres"
-  password: "mysupersecurepassword"
+  url: "$POSTGRES_URL:jdbc:postgresql://localhost:5432/postgres"
+  user: "$POSTGRES_USER:postgres"
+  password: "$POSTGRES_PASSWORD:mysupersecurepassword"
