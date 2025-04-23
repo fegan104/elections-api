@@ -32,6 +32,7 @@ fun Application.configureRouting(
                 electionsDataSource.getElectionById(electionId)
             }.fold(
                 onSuccess = { election ->
+                    call.response.header("Cache-Control", "public, max-age=604800")
                     call.respond(election)
                 },
                 onFailure = {
@@ -49,7 +50,7 @@ fun Application.configureRouting(
 
             countVotes(electionId, numWinners).fold(
                 onSuccess = { winners ->
-                    call.response.header("Cache-Control", "public, max-age=3600")
+                    call.response.header("Cache-Control", "public, max-age=604800")
                     call.respond(winners)
                 },
                 onFailure = {
