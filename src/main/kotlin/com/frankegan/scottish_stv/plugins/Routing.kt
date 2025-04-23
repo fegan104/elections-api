@@ -49,9 +49,11 @@ fun Application.configureRouting(
             )
 
             countVotes(electionId, numWinners).fold(
-                onSuccess = { winners ->
-                    call.response.header("Cache-Control", "public, max-age=604800")
-                    call.respond(winners)
+                onSuccess = { winnersResponse ->
+                    if (!winnersResponse.election.isOpen) {
+                        call.response.header("Cache-Control", "public, max-age=604800")
+                    }
+                    call.respond(winnersResponse)
                 },
                 onFailure = {
                     application.log.error(it)
