@@ -6,9 +6,9 @@ import io.ktor.server.plugins.cors.routing.*
 
 fun Application.configureCors() {
     install(CORS) {
-        allowHost("elections.frankegan.com")
-        allowHost("scottish-stv.firebaseapp.com")
-        allowHost("scottish-stv.web.app")
+        allowHost("elections.frankegan.com", schemes = listOf("https"))
+        allowHost("scottish-stv.firebaseapp.com", schemes = listOf("https"))
+        allowHost("scottish-stv.web.app", schemes = listOf("https"))
         allowMethod(HttpMethod.Options)
         allowMethod(HttpMethod.Put)
         allowMethod(HttpMethod.Delete)
