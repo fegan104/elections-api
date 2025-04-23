@@ -13,6 +13,7 @@ import io.ktor.util.logging.*
 import java.util.*
 
 fun Application.configureRouting(
+    routePrefix: String,
     electionsDataSource: ElectionsDataSource,
     getUser: GetUser = GetUser(electionsDataSource),
     createUser: CreateUser = CreateUser(electionsDataSource),
@@ -21,10 +22,10 @@ fun Application.configureRouting(
     saveBallot: SaveBallotUseCase = SaveBallotUseCase(electionsDataSource)
 ) {
     routing {
-        get("/") {
+        get("$routePrefix/") {
             call.respondText("Hello, 🌎!")
         }
-        get("/elections/{electionId}") {
+        get("$routePrefix/elections/{electionId}") {
             runCatching {
                 ElectionId(UUID.fromString(call.parameters["electionId"]))
             }.flatMap { electionId ->
@@ -38,7 +39,7 @@ fun Application.configureRouting(
                 }
             )
         }
-        get("/elections/results") {
+        get("$routePrefix/elections/results") {
             val numWinners = call.request.queryParameters["numWinners"]?.toIntOrNull() ?: return@get call.respond(
                 HttpStatusCode.BadRequest
             )
@@ -48,6 +49,7 @@ fun Application.configureRouting(
 
             countVotes(electionId, numWinners).fold(
                 onSuccess = { winners ->
+                    call.response.header("Cache-Control", "public, max-age=3600")
                     call.respond(winners)
                 },
                 onFailure = {
@@ -57,7 +59,7 @@ fun Application.configureRouting(
             )
         }
         authenticate(FIREBASE_AUTH) {
-            get("/users/authenticated") {
+            get("$routePrefix/users/authenticated") {
                 val firebaseUser: FirebaseUser =
                     call.principal() ?: return@get call.respond(HttpStatusCode.Unauthorized)
                 val user = getUser(firebaseUser.id).onFailure { reason ->
@@ -66,7 +68,7 @@ fun Application.configureRouting(
                 }.getOrNull() ?: return@get call.respond(HttpStatusCode.Forbidden)
                 return@get call.respond(HttpStatusCode.OK, user)
             }
-            post("/users/create") {
+            post("$routePrefix/users/create") {
                 val firebaseUser: FirebaseUser =
                     call.principal() ?: return@post call.respond(HttpStatusCode.Unauthorized)
                 createUser(firebaseUser).fold(
@@ -78,7 +80,7 @@ fun Application.configureRouting(
                     }
                 )
             }
-            get("/users/{userId}") {
+            get("$routePrefix/users/{userId}") {
                 val firebaseUser: FirebaseUser =
                     call.principal() ?: return@get call.respond(HttpStatusCode.Unauthorized)
                 val user = getUser(firebaseUser.id).getOrNull() ?: return@get call.respond(HttpStatusCode.Unauthorized)
@@ -88,7 +90,7 @@ fun Application.configureRouting(
                 }
                 call.respond(user)
             }
-            get("/elections") {
+            get("$routePrefix/elections") {
                 val firebaseUser: FirebaseUser =
                     call.principal() ?: return@get call.respond(HttpStatusCode.Unauthorized)
                 getElections(firebaseUser.id).fold(
@@ -100,7 +102,7 @@ fun Application.configureRouting(
                     }
                 )
             }
-            post("/elections/create") {
+            post("$routePrefix/elections/create") {
                 val firebaseUser: FirebaseUser =
                     call.principal() ?: return@post call.respond(HttpStatusCode.Unauthorized)
                 val user = electionsDataSource.getUser(firebaseUser.id).getOrNull() ?: return@post call.respond(
@@ -126,7 +128,7 @@ fun Application.configureRouting(
                 electionsDataSource.saveElection(newElection)
                 call.respond(HttpStatusCode.Created, newElection)
             }
-            post("/elections/vote") {
+            post("$routePrefix/elections/vote") {
                 val firebaseUser: FirebaseUser =
                     call.principal() ?: return@post call.respond(HttpStatusCode.Unauthorized)
                 val user = electionsDataSource.getUser(firebaseUser.id).getOrThrow()
@@ -152,7 +154,7 @@ fun Application.configureRouting(
                     onFailure = { call.respond(HttpStatusCode.InternalServerError) }
                 )
             }
-            post("/elections/close") {
+            post("$routePrefix/elections/close") {
                 val firebaseUser: FirebaseUser = call.principal() ?: return@post call.respond(
                     HttpStatusCode.Unauthorized
                 )

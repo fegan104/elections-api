@@ -13,6 +13,7 @@ fun Application.module() {
     val electionsDataSource: ElectionsDataSource = PostgresElectionsDataSource(database)
     configureContentNegotiation()
     configureFirebaseAuth()
-    configureRouting(electionsDataSource)
+    configureRouting(routePrefix = "", electionsDataSource)
+    configureRouting(routePrefix = "/api/v1", electionsDataSource)
     configureCors()
 }
