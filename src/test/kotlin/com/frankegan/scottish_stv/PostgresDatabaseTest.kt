@@ -1,9 +1,6 @@
 package com.frankegan.scottish_stv
 
-import com.frankegan.scottish_stv.data.PostgresDatabase
-import com.frankegan.scottish_stv.data.ElectionsDataSource
-import com.frankegan.scottish_stv.data.PostgresElectionsDataSource
-import com.frankegan.scottish_stv.data.createTables
+import com.frankegan.scottish_stv.data.*
 import com.frankegan.scottish_stv.domain.CountVotesUseCase
 import com.frankegan.scottish_stv.model.*
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -13,7 +10,6 @@ import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
-import java.sql.DriverManager
 import kotlin.test.assertEquals
 
 /**
@@ -32,9 +28,7 @@ class PostgresDatabaseTest {
         @JvmStatic
         fun begin() {
             runBlocking {
-                database = PostgresDatabase(
-                    DriverManager.getConnection("jdbc:h2:mem:test;DB_CLOSE_DELAY=-1", "root", "")
-                )
+                database = PostgresDatabase(MockConnectionHolder())
                 database.createTables()
             }
         }
@@ -154,7 +148,8 @@ class PostgresDatabaseTest {
 
         //Assert state with one vote
         electionsDataSource.closeElection(election.id)
-        val (winners, _) = countVotes(legElectionId, 1).getOrThrow().winners!!
+        val winnersResponse = countVotes(legElectionId, 1).getOrThrow()
+        val (winners, _) = winnersResponse.voteCountingResponse!!
         assertEquals(1, electionsDataSource.getElectionBallots(legElectionId).getOrThrow().size)
         assertEquals(1, winners.size)
         assertEquals(redId, winners.first().candidate.id)
@@ -237,7 +232,7 @@ class PostgresDatabaseTest {
 
         //Assert state with new ballots added
         electionsDataSource.closeElection(election.id)
-        val (newWinners, _) = countVotes(legElectionId, 2).getOrThrow().winners!!
+        val (newWinners, _) = countVotes(legElectionId, 2).getOrThrow().voteCountingResponse!!
         assertEquals(2, newWinners.size)
         assertEquals(redId, newWinners.first().candidate.id)
         assertEquals(natId, newWinners.last().candidate.id)

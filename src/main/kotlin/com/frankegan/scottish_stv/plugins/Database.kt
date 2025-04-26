@@ -30,11 +30,16 @@ fun Application.connectToPostgres(): PostgresConnectionDelegate {
     return PostgresConnectionDelegate(url, user, password)
 }
 
+interface ConnectionHolder {
+    operator fun getValue(thisRef: Any?, property: KProperty<*>): Connection
+}
+
 class PostgresConnectionDelegate(
     private val url: String,
     private val user: String,
     private val password: String
-) {
+): ConnectionHolder {
+
     @Volatile
     private var connection: Connection? = null
 
@@ -46,7 +51,7 @@ class PostgresConnectionDelegate(
         }
     }
 
-    operator fun getValue(thisRef: Any?, property: KProperty<*>): Connection {
+    override operator fun getValue(thisRef: Any?, property: KProperty<*>): Connection {
         return getLiveConnection()
     }
 }

@@ -33,15 +33,31 @@ object UUIDSerializer : KSerializer<UUID> {
     }
 }
 
+enum class RoundAction {
+    FinishCounting,
+    DistributeSurplus,
+    RedistributeLoser,
+}
+
 @Serializable
-data class Winners(
+data class VoteCountingRound(
+    val roundNumber: Int,
+    val winners: List<CandidateResult>,
+    val candidates: List<CandidateResult>,
+    val exhausted: Long,
+    val action: RoundAction,
+)
+
+@Serializable
+data class VoteCountingResponse(
     val winners: List<CandidateResult>,
     val exhausted: Long,
+    val rounds: List<VoteCountingRound>,
 )
 
 @Serializable
 data class ElectionsWinnersResponse(
     val election: Election,
     val voters: List<User>,
-    val winners: Winners? = null,
+    val voteCountingResponse: VoteCountingResponse? = null,
 )
