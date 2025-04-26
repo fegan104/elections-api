@@ -69,6 +69,7 @@ private fun countVotes(
             roundData += voteCountingRound(
                 roundNum = roundNum,
                 numWinners = numWinners,
+                quota = quota,
                 winners = winners,
                 candidatesToVotes = candidatesToVotes,
                 exhausted = exhausted,
@@ -88,6 +89,7 @@ private fun countVotes(
             roundData += voteCountingRound(
                 roundNum = roundNum,
                 numWinners = numWinners,
+                quota = quota,
                 winners = winners,
                 candidatesToVotes = candidatesToVotes,
                 exhausted = exhausted,
@@ -102,6 +104,7 @@ private fun countVotes(
             roundData += voteCountingRound(
                 roundNum = roundNum,
                 numWinners = numWinners,
+                quota = quota,
                 winners = winners,
                 candidatesToVotes = candidatesToVotes,
                 exhausted = exhausted,
@@ -120,12 +123,14 @@ private fun countVotes(
 private fun voteCountingRound(
     roundNum: Int,
     numWinners: Int,
+    quota: Long,
     winners: MutableList<Candidate>,
     candidatesToVotes: MutableList<Candidate>,
     exhausted: Candidate,
     action: RoundAction,
 ) = VoteCountingRound(
     roundNumber = roundNum,
+    quote = quota,
     winners = winners.take(numWinners).map { winner ->
         CandidateResult(
             candidate = winner.name,

@@ -42,6 +42,7 @@ enum class RoundAction {
 @Serializable
 data class VoteCountingRound(
     val roundNumber: Int,
+    val quote: Long,
     val winners: List<CandidateResult>,
     val candidates: List<CandidateResult>,
     val exhausted: Long,
