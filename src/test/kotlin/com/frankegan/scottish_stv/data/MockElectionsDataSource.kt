@@ -153,13 +153,9 @@ object MockElectionsDataSource : ElectionsDataSource {
     override suspend fun saveVoteCountingRounds(
         electionId: ElectionId,
         rounds: List<VoteCountingRound>
-    ) {
-        TODO("Not yet implemented")
-    }
+    ) = Unit
 
     override suspend fun getVoteCountingRounds(electionId: ElectionId): Result<List<VoteCountingRound>> {
-        TODO("Not yet implemented")
+        return Result.failure(EmptyResultSetException())
     }
-
-
 }
