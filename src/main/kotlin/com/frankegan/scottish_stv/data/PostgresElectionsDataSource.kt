@@ -296,4 +296,101 @@ class PostgresElectionsDataSource(private val database: PostgresDatabase) : Elec
             }
         }
     }
+
+    override suspend fun saveVoteCountingRounds(electionId: ElectionId, rounds: List<VoteCountingRound>) {
+        return database.withTransaction {
+            for (round in rounds) {
+                saveVoteCountingRound(electionId, round)
+            }
+        }
+    }
+
+    private suspend fun saveVoteCountingRound(electionId: ElectionId, round: VoteCountingRound) {
+        return database.withTransaction {
+            executeQuery(
+                """
+                INSERT INTO 
+                VoteCountingRounds (electionId, roundNumber, quota, action, exhaustedVotes)
+                VALUES (?, ?, ?, ?, ?);
+                """,
+                electionId,
+                round.roundNumber,
+                round.quota,
+                round.action.name,
+                round.exhausted,
+            )
+            for (candidate in round.winners) {
+                executeQuery(
+                    """
+                    INSERT INTO 
+                    CandidateResults (electionId, roundNumber, candidateId, votes, isWinner)
+                    VALUES (?, ?, ?, ?, ?);
+                    """,
+                    electionId,
+                    round.roundNumber,
+                    candidate.candidate.id,
+                    candidate.votes,
+                    true,
+                )
+            }
+            for (candidate in round.candidates) {
+                executeQuery(
+                    """
+                    INSERT INTO 
+                    CandidateResults (electionId, roundNumber, candidateId, votes, isWinner)
+                    VALUES (?, ?, ?, ?, ?);
+                    """,
+                    electionId,
+                    round.roundNumber,
+                    candidate.candidate.id,
+                    candidate.votes,
+                    false,
+                )
+            }
+        }
+    }
+
+    override suspend fun getVoteCountingRounds(electionId: ElectionId): Result<List<VoteCountingRound>> {
+        return database.createQuery(
+            """
+            SELECT 
+                voteCountingRounds.roundNumber,
+                voteCountingRounds.quota,
+                voteCountingRounds.action,
+                voteCountingRounds.exhaustedVotes,                
+                candidateResults.roundNumber,
+                candidateResults.votes,
+                candidateResults.isWinner,
+                candidateResults.candidateId,
+                candidates.id,
+                candidates.name,
+                candidates.electionId
+            FROM voteCountingRounds
+            LEFT JOIN 
+                candidateResults ON candidateResults.electionId = voteCountingRounds.electionId 
+                AND candidateResults.roundNumber = voteCountingRounds.roundNumber
+            LEFT JOIN candidates ON candidates.id = candidateResults.candidateId
+            WHERE voteCountingRounds.electionId = ? AND candidateResults.electionId = ?
+            ORDER BY roundNumber, votes DESC;
+            """,
+            electionId,
+            electionId,
+        ) { results ->
+            results
+                .buildResultList { parseToVoteCountingRound() }
+                .groupBy { it.roundNumber }
+                .values.reduceByCandidates()
+        }
+    }
+}
+
+fun Collection<List<VoteCountingRound>>.reduceByCandidates(): List<VoteCountingRound> {
+    return this.fold(emptyList()) { acc, roundGroup ->
+        acc + roundGroup.reduce { sink, round ->
+            sink.copy(
+                candidates = sink.candidates + round.candidates,
+                winners = sink.winners + round.winners,
+            )
+        }
+    }
 }

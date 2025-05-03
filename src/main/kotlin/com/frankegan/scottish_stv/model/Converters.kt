@@ -74,3 +74,27 @@ fun ResultSet.parseToUser(): User {
         name = getString(2),
     )
 }
+
+fun ResultSet.parseToVoteCountingRound(): VoteCountingRound {
+    val candidateResult = CandidateResult(
+        candidate = ElectionCandidate(
+            id = CandidateId(UUID.fromString(getString("candidates.id"))),
+            electionId = ElectionId(UUID.fromString(getString("candidates.electionId"))),
+            name = getString("candidates.name"),
+        ),
+        getLong("candidateResults.votes")
+    )
+    val isRoundWinner = getBoolean("candidateResults.isWinner")
+    return VoteCountingRound(
+        roundNumber = getInt("voteCountingRounds.roundNumber"),
+        quota = getLong("voteCountingRounds.quota"),
+        action = RoundAction.valueOf(getString("voteCountingRounds.action")),
+        exhausted = getLong("voteCountingRounds.exhaustedVotes"),
+        winners = buildList {
+            if (isRoundWinner) add(candidateResult)
+        },
+        candidates = buildList {
+            if (!isRoundWinner) add(candidateResult)
+        }
+    )
+}

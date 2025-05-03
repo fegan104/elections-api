@@ -2,7 +2,7 @@ package com.frankegan.scottish_stv.data
 
 import com.frankegan.scottish_stv.model.DatabaseIdEncoder
 import com.frankegan.scottish_stv.model.FirebaseUserId
-import com.frankegan.scottish_stv.plugins.PostgresConnectionDelegate
+import com.frankegan.scottish_stv.plugins.ConnectionHolder
 import kotlinx.coroutines.*
 import java.io.Closeable
 import java.sql.Connection
@@ -15,7 +15,7 @@ import java.util.concurrent.atomic.AtomicInteger
 /**
  * Created by @author frankegan on 8/5/22.
  */
-class PostgresDatabase(connection: PostgresConnectionDelegate): Closeable {
+class PostgresDatabase(connection: ConnectionHolder): Closeable {
 
     private val connection: Connection by connection
 

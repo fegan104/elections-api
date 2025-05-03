@@ -1,9 +1,6 @@
 package com.frankegan.scottish_stv
 
-import com.frankegan.scottish_stv.data.PostgresDatabase
-import com.frankegan.scottish_stv.data.ElectionsDataSource
-import com.frankegan.scottish_stv.data.PostgresElectionsDataSource
-import com.frankegan.scottish_stv.data.createTables
+import com.frankegan.scottish_stv.data.*
 import com.frankegan.scottish_stv.domain.CountVotesUseCase
 import com.frankegan.scottish_stv.model.*
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -13,8 +10,8 @@ import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
-import java.sql.DriverManager
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 /**
  * A collection of tests focused on the correctness of our SQL queries and model parsing.
@@ -32,9 +29,7 @@ class PostgresDatabaseTest {
         @JvmStatic
         fun begin() {
             runBlocking {
-                database = PostgresDatabase(
-                    DriverManager.getConnection("jdbc:h2:mem:test;DB_CLOSE_DELAY=-1", "root", "")
-                )
+                database = PostgresDatabase(MockConnectionHolder())
                 database.createTables()
             }
         }
@@ -154,7 +149,8 @@ class PostgresDatabaseTest {
 
         //Assert state with one vote
         electionsDataSource.closeElection(election.id)
-        val (winners, _) = countVotes(legElectionId, 1).getOrThrow().winners!!
+        val winnersResponse = countVotes(legElectionId, 1).getOrThrow()
+        val (winners, _) = winnersResponse.voteCountingResponse!!
         assertEquals(1, electionsDataSource.getElectionBallots(legElectionId).getOrThrow().size)
         assertEquals(1, winners.size)
         assertEquals(redId, winners.first().candidate.id)
@@ -237,7 +233,7 @@ class PostgresDatabaseTest {
 
         //Assert state with new ballots added
         electionsDataSource.closeElection(election.id)
-        val (newWinners, _) = countVotes(legElectionId, 2).getOrThrow().winners!!
+        val (newWinners, _) = countVotes(legElectionId, 2).getOrThrow().voteCountingResponse!!
         assertEquals(2, newWinners.size)
         assertEquals(redId, newWinners.first().candidate.id)
         assertEquals(natId, newWinners.last().candidate.id)
@@ -456,6 +452,65 @@ class PostgresDatabaseTest {
                 electionsDataSource.getElectionBallots(electionId).getOrThrow()
             }
         }
+    }
+
+    @Test
+    fun `Rounds can be Inserted & Queried`() = runTest {
+        // Define Unique Id
+        val legElectionId = ElectionId()
+        val redId = CandidateId()
+        val natId = CandidateId()
+        val grnId = CandidateId()
+
+        //Save Election Admin user account
+        val adminId = UserId()
+        val admin = User(adminId, "Admin")
+        electionsDataSource.saveUser(admin)
+
+        //Save Legislative Election + Candidates
+        val election = Election(
+            legElectionId,
+            name = "Legislative",
+            administrators = setOf(admin.id),
+            candidates = setOf(
+                ElectionCandidate(
+                    redId,
+                    electionId = legElectionId,
+                    name = "Reds",
+                ),
+                ElectionCandidate(
+                    natId,
+                    electionId = legElectionId,
+                    name = "Nationalists",
+                ),
+                ElectionCandidate(
+                    grnId,
+                    electionId = legElectionId,
+                    name = "Greens",
+                ),
+            ),
+        )
+        electionsDataSource.saveElection(election)
+
+        //Insert Ballots
+        Ballot(
+            rankings = listOf(
+                BallotRanking(candidateId = redId, rank = 1),
+                BallotRanking(candidateId = natId, rank = 2),
+                BallotRanking(candidateId = grnId, rank = 3),
+            )
+        ).let {
+            val voter = User(name = "one")
+            electionsDataSource.saveUser(voter)
+            electionsDataSource.saveRankVoteBallot(legElectionId, voter.id, it)
+        }
+
+        //Assert state with one vote
+        electionsDataSource.closeElection(election.id)
+        val electionWinners = countVotes(legElectionId, 1).getOrThrow()
+        assertTrue { electionWinners.voteCountingResponse != null }
+        val existingRounds = electionsDataSource.getVoteCountingRounds(election.id).getOrThrow()
+        assertEquals(existingRounds, electionWinners.voteCountingResponse!!.rounds)
     }
 }
 

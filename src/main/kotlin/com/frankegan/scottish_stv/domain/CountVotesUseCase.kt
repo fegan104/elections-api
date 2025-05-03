@@ -2,7 +2,7 @@ package com.frankegan.scottish_stv.domain
 
 import com.frankegan.scottish_stv.data.ElectionsDataSource
 import com.frankegan.scottish_stv.model.*
-import java.util.*
+import com.frankegan.scottish_stv.model.RoundAction.*
 import kotlin.math.floor
 
 
@@ -25,14 +25,29 @@ class CountVotesUseCase(private val electionsDataSource: ElectionsDataSource) {
             )
         }
 
+        val existingRounds = electionsDataSource.getVoteCountingRounds(electionId).getOrNull()
+        if (existingRounds != null) {
+            val lastRound = existingRounds.last()
+            return@runCatching ElectionsWinnersResponse(
+                election = election,
+                voters = voters,
+                voteCountingResponse = VoteCountingResponse(
+                    winners = lastRound.winners,
+                    exhausted = lastRound.exhausted,
+                    rounds = existingRounds,
+                )
+            )
+        }
+
         val candidates = electionsDataSource.getElectionCandidates(electionId).getOrElse { emptyList() }
         val ballots = electionsDataSource.getElectionBallots(electionId).getOrElse { emptyList() }
-        val winners = countVotes(electionId, candidates, ballots, numWinners)
+        val voteCountingResponse = countVotes(electionId, candidates, ballots, numWinners)
+        electionsDataSource.saveVoteCountingRounds(electionId, voteCountingResponse.rounds)
 
         ElectionsWinnersResponse(
             election = election,
             voters = voters,
-            winners = winners,
+            voteCountingResponse = voteCountingResponse,
         )
     }
 }
@@ -42,31 +57,21 @@ private fun countVotes(
     candidates: List<ElectionCandidate>,
     ballots: List<Ballot>,
     numWinners: Int,
-): Winners {
+): VoteCountingResponse {
     val exhausted = Candidate(
         ElectionCandidate(CandidateId(), electionId, "Exhausted"),
         emptyList()
     )
     val (candidateNames, voteData) = parseVoteData(candidates, ballots)
     var candidatesToVotes = awardFirstPref(candidateNames, voteData).toMutableList()
-    val winners = mutableListOf<Candidate>()
+    val winners = mutableSetOf<Candidate>()
     var roundNum = 1
+    val roundData = mutableListOf<VoteCountingRound>()
 
     while (true) {
         val numVotes = candidatesToVotes.sumOf { it.votes }
         val quota = calculateQuota(numWinners, numVotes)
         candidatesToVotes = candidatesToVotes.sortedDescending().toMutableList()
-        //Print stats
-        println("Round $roundNum:")
-        for (w in winners) {
-            println("🏆: $w")
-        }
-        println("Votes: ${numVotes + exhausted.votes + winners.sumOf { it.votes }}")
-        println("Quota to win: $quota")
-        for (candidate in candidatesToVotes) {
-            println("  $candidate")
-        }
-        println("  Exhausted: ${exhausted.votes}")
 
         // Update winners
         val roundWinners = findWinners(candidatesToVotes, quota)
@@ -75,7 +80,17 @@ private fun countVotes(
         }
 
         candidatesToVotes = if (winners.size >= numWinners) {
-            return Winners(
+            roundData += voteCountingRound(
+                roundNum = roundNum,
+                numWinners = numWinners,
+                quota = quota,
+                winners = winners,
+                candidatesToVotes = candidatesToVotes,
+                exhausted = exhausted,
+                action = FinishCounting,
+            )
+
+            return VoteCountingResponse(
                 winners = winners.take(numWinners).map { winner ->
                     CandidateResult(
                         candidate = winner.name,
@@ -83,14 +98,33 @@ private fun countVotes(
                     )
                 },
                 exhausted = exhausted.votes,
+                rounds = roundData,
             )
         } else if (roundWinners.sumOf { it.surplus(quota) } > 0.0) {
+            roundData += voteCountingRound(
+                roundNum = roundNum,
+                numWinners = numWinners,
+                quota = quota,
+                winners = winners,
+                candidatesToVotes = candidatesToVotes,
+                exhausted = exhausted,
+                action = DistributeSurplus,
+            )
             distributeSurplus(
                 candidatesToVotes,
                 exhausted,
                 quota,
             )
         } else {
+            roundData += voteCountingRound(
+                roundNum = roundNum,
+                numWinners = numWinners,
+                quota = quota,
+                winners = winners,
+                candidatesToVotes = candidatesToVotes,
+                exhausted = exhausted,
+                action = RedistributeLoser,
+            )
             redistributeLoser(
                 candidatesToVotes,
                 exhausted,
@@ -100,6 +134,28 @@ private fun countVotes(
         roundNum += 1
     }
 }
+
+private fun voteCountingRound(
+    roundNum: Int,
+    numWinners: Int,
+    quota: Long,
+    winners: Set<Candidate>,
+    candidatesToVotes: List<Candidate>,
+    exhausted: Candidate,
+    action: RoundAction,
+) = VoteCountingRound(
+    roundNumber = roundNum,
+    quota = quota,
+    winners = winners.take(numWinners).map { winner ->
+        CandidateResult(
+            candidate = winner.name,
+            votes = winner.votes,
+        )
+    },
+    candidates = candidatesToVotes.filter { it !in winners }.map { CandidateResult(it.name, it.votes) },
+    exhausted = exhausted.votes,
+    action = action,
+)
 
 /**
  * Generates a list of candidates with their appropriate 1st round votes.
@@ -124,16 +180,6 @@ private fun awardFirstPref(
         Candidate(name = k, _ballots = v)
     }.shuffled()
     return candidates
-}
-
-private suspend fun isElectionOpen(
-    electionsDataSource: ElectionsDataSource,
-    electionId: ElectionId,
-): Boolean {
-    return electionsDataSource.getElectionById(electionId).fold(
-        onSuccess = { election -> election.isOpen },
-        onFailure = { false },
-    )
 }
 
 internal fun calculateQuota(numWinners: Int, numVotes: Long): Long {

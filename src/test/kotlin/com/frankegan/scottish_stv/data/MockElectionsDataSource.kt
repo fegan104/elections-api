@@ -149,4 +149,13 @@ object MockElectionsDataSource : ElectionsDataSource {
     override suspend fun getVoters(electionId: ElectionId): Result<List<User>> {
         return Result.success(emptyList())
     }
+
+    override suspend fun saveVoteCountingRounds(
+        electionId: ElectionId,
+        rounds: List<VoteCountingRound>
+    ) = Unit
+
+    override suspend fun getVoteCountingRounds(electionId: ElectionId): Result<List<VoteCountingRound>> {
+        return Result.failure(EmptyResultSetException())
+    }
 }
