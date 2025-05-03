@@ -25,10 +25,24 @@ class CountVotesUseCase(private val electionsDataSource: ElectionsDataSource) {
             )
         }
 
+        val existingRounds = electionsDataSource.getVoteCountingRounds(electionId).getOrNull()
+        if (existingRounds != null) {
+            val lastRound = existingRounds.last()
+            return@runCatching ElectionsWinnersResponse(
+                election = election,
+                voters = voters,
+                voteCountingResponse = VoteCountingResponse(
+                    winners = lastRound.winners,
+                    exhausted = lastRound.exhausted,
+                    rounds = existingRounds,
+                )
+            )
+        }
+
         val candidates = electionsDataSource.getElectionCandidates(electionId).getOrElse { emptyList() }
         val ballots = electionsDataSource.getElectionBallots(electionId).getOrElse { emptyList() }
         val voteCountingResponse = countVotes(electionId, candidates, ballots, numWinners)
-        println(voteCountingResponse.rounds)
+        electionsDataSource.saveVoteCountingRounds(electionId, voteCountingResponse.rounds)
 
         ElectionsWinnersResponse(
             election = election,
@@ -75,6 +89,7 @@ private fun countVotes(
                 exhausted = exhausted,
                 action = FinishCounting,
             )
+
             return VoteCountingResponse(
                 winners = winners.take(numWinners).map { winner ->
                     CandidateResult(
@@ -124,13 +139,13 @@ private fun voteCountingRound(
     roundNum: Int,
     numWinners: Int,
     quota: Long,
-    winners: MutableList<Candidate>,
-    candidatesToVotes: MutableList<Candidate>,
+    winners: Set<Candidate>,
+    candidatesToVotes: List<Candidate>,
     exhausted: Candidate,
     action: RoundAction,
 ) = VoteCountingRound(
     roundNumber = roundNum,
-    quote = quota,
+    quota = quota,
     winners = winners.take(numWinners).map { winner ->
         CandidateResult(
             candidate = winner.name,
