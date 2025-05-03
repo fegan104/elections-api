@@ -64,7 +64,7 @@ private fun countVotes(
     )
     val (candidateNames, voteData) = parseVoteData(candidates, ballots)
     var candidatesToVotes = awardFirstPref(candidateNames, voteData).toMutableList()
-    val winners = mutableListOf<Candidate>()
+    val winners = mutableSetOf<Candidate>()
     var roundNum = 1
     val roundData = mutableListOf<VoteCountingRound>()
 
