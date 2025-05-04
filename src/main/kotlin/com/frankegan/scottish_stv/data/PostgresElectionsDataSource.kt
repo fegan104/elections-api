@@ -311,7 +311,7 @@ class PostgresElectionsDataSource(private val database: PostgresDatabase) : Elec
                 """
                 INSERT INTO 
                 VoteCountingRounds (electionId, roundNumber, quota, action, exhaustedVotes)
-                VALUES (?, ?, ?, ?, ?);
+                VALUES (?, ?, ?, ?::vote_count_action, ?);
                 """,
                 electionId,
                 round.roundNumber,
@@ -354,26 +354,25 @@ class PostgresElectionsDataSource(private val database: PostgresDatabase) : Elec
         return database.createQuery(
             """
             SELECT 
-                voteCountingRounds.roundNumber,
-                voteCountingRounds.quota,
-                voteCountingRounds.action,
-                voteCountingRounds.exhaustedVotes,                
-                candidateResults.roundNumber,
-                candidateResults.votes,
-                candidateResults.isWinner,
-                candidateResults.candidateId,
-                candidates.id,
-                candidates.name,
-                candidates.electionId
+                voteCountingRounds.roundNumber AS vcr_roundNumber,
+                voteCountingRounds.quota AS vcr_quota,
+                voteCountingRounds.action AS vcr_action,
+                voteCountingRounds.exhaustedVotes AS vcr_exhaustedVotes,                
+                candidateResults.roundNumber AS cr_roundNumber,
+                candidateResults.votes AS cr_votes,
+                candidateResults.isWinner AS cr_isWinner,
+                candidateResults.candidateId AS cr_candidateId,
+                candidates.id AS c_id,
+                candidates.name AS c_name,
+                candidates.electionId AS c_electionId
             FROM voteCountingRounds
-            LEFT JOIN 
-                candidateResults ON candidateResults.electionId = voteCountingRounds.electionId 
+            LEFT JOIN candidateResults 
+                ON candidateResults.electionId = voteCountingRounds.electionId 
                 AND candidateResults.roundNumber = voteCountingRounds.roundNumber
             LEFT JOIN candidates ON candidates.id = candidateResults.candidateId
-            WHERE voteCountingRounds.electionId = ? AND candidateResults.electionId = ?
-            ORDER BY roundNumber, votes DESC;
+            WHERE voteCountingRounds.electionId = ?
+            ORDER BY voteCountingRounds.roundNumber, cr_votes DESC;
             """,
-            electionId,
             electionId,
         ) { results ->
             results
