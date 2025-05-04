@@ -42,7 +42,7 @@ class CountVotesUseCase(private val electionsDataSource: ElectionsDataSource) {
         val candidates = electionsDataSource.getElectionCandidates(electionId).getOrElse { emptyList() }
         val ballots = electionsDataSource.getElectionBallots(electionId).getOrElse { emptyList() }
         val voteCountingResponse = countVotes(electionId, candidates, ballots, numWinners)
-        electionsDataSource.saveVoteCountingRounds(electionId, voteCountingResponse.rounds)
+//        electionsDataSource.saveVoteCountingRounds(electionId, voteCountingResponse.rounds)
 
         ElectionsWinnersResponse(
             election = election,
