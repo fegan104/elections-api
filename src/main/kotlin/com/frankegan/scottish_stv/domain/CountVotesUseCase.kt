@@ -25,24 +25,9 @@ class CountVotesUseCase(private val electionsDataSource: ElectionsDataSource) {
             )
         }
 
-//        val existingRounds = electionsDataSource.getVoteCountingRounds(electionId).getOrNull()
-//        if (existingRounds != null) {
-//            val lastRound = existingRounds.last()
-//            return@runCatching ElectionsWinnersResponse(
-//                election = election,
-//                voters = voters,
-//                voteCountingResponse = VoteCountingResponse(
-//                    winners = lastRound.winners,
-//                    exhausted = lastRound.exhausted,
-//                    rounds = existingRounds,
-//                )
-//            )
-//        }
-
         val candidates = electionsDataSource.getElectionCandidates(electionId).getOrElse { emptyList() }
         val ballots = electionsDataSource.getElectionBallots(electionId).getOrElse { emptyList() }
         val voteCountingResponse = countVotes(electionId, candidates, ballots, numWinners)
-//        electionsDataSource.saveVoteCountingRounds(electionId, voteCountingResponse.rounds)
 
         ElectionsWinnersResponse(
             election = election,

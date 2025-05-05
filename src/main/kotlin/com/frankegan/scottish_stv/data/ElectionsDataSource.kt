@@ -34,8 +34,4 @@ interface ElectionsDataSource {
     suspend fun saveRankVoteBallot(electionId: ElectionId, voterId: UserId, ballot: Ballot)
 
     suspend fun getVoters(electionId: ElectionId): Result<List<User>>
-
-    suspend fun saveVoteCountingRounds(electionId: ElectionId, rounds: List<VoteCountingRound>)
-
-    suspend fun getVoteCountingRounds(electionId: ElectionId): Result<List<VoteCountingRound>>
 }
