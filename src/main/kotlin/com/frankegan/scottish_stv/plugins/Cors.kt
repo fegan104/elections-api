@@ -9,6 +9,7 @@ fun Application.configureCors() {
         allowHost("elections.frankegan.com", schemes = listOf("https"))
         allowHost("scottish-stv.firebaseapp.com", schemes = listOf("https"))
         allowHost("scottish-stv.web.app", schemes = listOf("https"))
+        allowHost("localhost:3000", schemes = listOf("http"))
         allowMethod(HttpMethod.Options)
         allowMethod(HttpMethod.Put)
         allowMethod(HttpMethod.Delete)

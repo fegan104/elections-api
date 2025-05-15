@@ -146,30 +146,6 @@ class PostgresElectionsDataSource(private val database: PostgresDatabase) : Elec
         }
     }
 
-//    override suspend fun saveBallot(electionId: ElectionId, ballot: Ballot) {
-//        database.withTransaction {
-//            executeQuery(
-//                """
-//                INSERT INTO Ballots (id, electionId) VALUES (?, ?)
-//                """,
-//                ballot.id,
-//                electionId,
-//            )
-//
-//            for (ranking in ballot.rankings) {
-//                executeQuery(
-//                    """
-//                    INSERT INTO BallotRankings (id, ballotId, candidateId, ranking) VALUES (?, ?, ?, ?)
-//                    """,
-//                    ranking.id,
-//                    ballot.id,
-//                    ranking.candidateId,
-//                    ranking.rank,
-//                )
-//            }
-//        }
-//    }
-
     override suspend fun saveUser(user: User) {
         database.executeQuery(
             """
@@ -279,20 +255,20 @@ class PostgresElectionsDataSource(private val database: PostgresDatabase) : Elec
         }
     }
 
-    override suspend fun getVoters(electionId: ElectionId): Result<List<User>> {
+    override suspend fun getVoters(electionId: ElectionId): Result<Map<FirebaseUserId, UserId>> {
         return database.withTransaction {
             createQuery(
                 """
                 SELECT
-                    Users.id,
-                    Users.name
+                    FirebaseUsers.firebaseId,
+                    FirebaseUsers.userId,
                 FROM Voters 
-                    JOIN Users ON Voters.userId = Users.id
+                    JOIN FirebaseUsers ON Voters.userId = FirebaseUsers.userId
                 WHERE electionId = ?
                 """,
                 electionId
             ) { results ->
-                results.buildResultList { parseToUser() }
+                results.buildResultList { parseToFirebaseUserPair() }.toMap()
             }
         }
     }

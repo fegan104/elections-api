@@ -16,10 +16,9 @@ import kotlinx.coroutines.withContext
 /**
  * Created by @author frankegan on 3/4/23.
  */
-fun Application.configureFirebaseAuth() {
-    FirebaseAdmin.init()
+fun Application.configureFirebaseAuth(firebaseAuth: FirebaseAuth) {
     install(Authentication) {
-        firebase {
+        firebase(firebaseAuth) {
             validate { firebaseToken ->
                 val firebaseUserId = FirebaseUserId(firebaseToken.uid)
                 FirebaseUser(firebaseUserId, firebaseToken.name.orEmpty())
@@ -56,7 +55,10 @@ class FirebaseImplementationError: Error(
 
 
 ///////////FirebaseAuthProvider//////////
-class FirebaseAuthProvider(config: FirebaseConfig) : AuthenticationProvider(config) {
+class FirebaseAuthProvider(
+    private val firebaseAuth: FirebaseAuth,
+    config: FirebaseConfig,
+) : AuthenticationProvider(config) {
     val authHeader: (ApplicationCall) -> HttpAuthHeader? = config.authHeader
     private val authFunction = config.firebaseAuthenticationFunction
 
@@ -75,7 +77,7 @@ class FirebaseAuthProvider(config: FirebaseConfig) : AuthenticationProvider(conf
         }
 
         try {
-            val principal = verifyFirebaseIdToken(context.call, token, authFunction)
+            val principal = verifyFirebaseIdToken(firebaseAuth, context.call, token, authFunction)
 
             if (principal != null) {
                 context.principal(principal)
@@ -88,6 +90,7 @@ class FirebaseAuthProvider(config: FirebaseConfig) : AuthenticationProvider(conf
 }
 
 suspend fun verifyFirebaseIdToken(
+    firebaseAuth: FirebaseAuth,
     call: ApplicationCall,
     authHeader: HttpAuthHeader,
     tokenData: suspend ApplicationCall.(FirebaseToken) -> Principal?
@@ -95,7 +98,7 @@ suspend fun verifyFirebaseIdToken(
     val token: FirebaseToken = try {
         if (authHeader.authScheme == "Bearer" && authHeader is HttpAuthHeader.Single) {
             withContext(Dispatchers.IO) {
-                FirebaseAuth.getInstance().verifyIdToken(authHeader.blob)
+                firebaseAuth.verifyIdToken(authHeader.blob)
             }
         } else {
             null
@@ -116,9 +119,10 @@ const val FirebaseJWTAuthKey: String = "FirebaseAuth"
 
 ////////////////////AuthenticationConfig///////////////
 fun AuthenticationConfig.firebase(
+    firebaseAuth: FirebaseAuth,
     name: String? = FIREBASE_AUTH,
     configure: FirebaseConfig.() -> Unit
 ) {
-    val provider = FirebaseAuthProvider(FirebaseConfig(name).apply(configure))
+    val provider = FirebaseAuthProvider(firebaseAuth, FirebaseConfig(name).apply(configure))
     register(provider)
 }

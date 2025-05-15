@@ -7,5 +7,7 @@ import io.ktor.server.auth.*
  */
 data class FirebaseUser(val id: FirebaseUserId, val displayName: String = ""): Principal
 
+data class FirebaseIdWithUserId(val firebaseUserId: FirebaseUserId, val userid: UserId)
+
 @JvmInline
 value class FirebaseUserId(val id: String)

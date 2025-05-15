@@ -146,16 +146,7 @@ object MockElectionsDataSource : ElectionsDataSource {
 
     override suspend fun closeElection(electionId: ElectionId) = Unit
 
-    override suspend fun getVoters(electionId: ElectionId): Result<List<User>> {
-        return Result.success(emptyList())
-    }
-
-    override suspend fun saveVoteCountingRounds(
-        electionId: ElectionId,
-        rounds: List<VoteCountingRound>
-    ) = Unit
-
-    override suspend fun getVoteCountingRounds(electionId: ElectionId): Result<List<VoteCountingRound>> {
-        return Result.failure(EmptyResultSetException())
+    override suspend fun getVoters(electionId: ElectionId): Result<Map<FirebaseUserId, UserId>> {
+        return Result.success(emptyMap())
     }
 }

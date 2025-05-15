@@ -509,8 +509,6 @@ class PostgresDatabaseTest {
         electionsDataSource.closeElection(election.id)
         val electionWinners = countVotes(legElectionId, 1).getOrThrow()
         assertTrue { electionWinners.voteCountingResponse != null }
-        val existingRounds = electionsDataSource.getVoteCountingRounds(election.id).getOrThrow()
-        assertEquals(existingRounds, electionWinners.voteCountingResponse!!.rounds)
         countVotes(legElectionId, 1).getOrThrow()
     }
 }

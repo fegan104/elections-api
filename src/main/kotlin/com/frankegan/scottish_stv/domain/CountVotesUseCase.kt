@@ -3,6 +3,10 @@ package com.frankegan.scottish_stv.domain
 import com.frankegan.scottish_stv.data.ElectionsDataSource
 import com.frankegan.scottish_stv.model.*
 import com.frankegan.scottish_stv.model.RoundAction.*
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.UidIdentifier
+import com.google.firebase.auth.UserIdentifier
+import kotlin.collections.emptySet
 import kotlin.math.floor
 
 
@@ -10,14 +14,26 @@ import kotlin.math.floor
  * Returns a [Pair] containing a list of the winning candidates, and an
  * additional [Candidate] that represents any exhausted votes.
  */
-class CountVotesUseCase(private val electionsDataSource: ElectionsDataSource) {
+class CountVotesUseCase(private val electionsDataSource: ElectionsDataSource, private val firebaseAuth: FirebaseAuth) {
 
     suspend operator fun invoke(
         electionId: ElectionId,
         numWinners: Int,
     ): Result<ElectionsWinnersResponse> = runCatching {
         val election = electionsDataSource.getElectionById(electionId).getOrThrow()
-        val voters = electionsDataSource.getVoters(electionId).getOrElse { emptyList() }
+        val voters = electionsDataSource.getVoters(electionId)
+            .getOrElse { emptyMap() }
+            .fold<FirebaseUser, Set<UserIdentifier>>(emptySet()) { acc, firebaseId ->
+                acc + UidIdentifier(firebaseId.id.id)
+            }.let { identifiers ->
+                identifiers.chunked(100).flatMap { chunk ->
+                    firebaseAuth.getUsers(identifiers).users.map { firebaseUser ->
+                        electionsDataSource.getUser(FirebaseUserId(firebaseUser.uid)).getOrThrow().copy(
+                            name = firebaseUser.displayName
+                        )
+                    }
+                }
+            }
         if (election.isOpen) {
             return@runCatching ElectionsWinnersResponse(
                 election = election,
