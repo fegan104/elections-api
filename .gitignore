@@ -36,4 +36,4 @@ out/
 .vscode/
 
 ### Firebase Service Account Key ###
-/src/main/resources/scottish-stv-firebase-adminsdk-i83lk-2e3866db56.json
+/src/main/resources/firebase-service-account.json
