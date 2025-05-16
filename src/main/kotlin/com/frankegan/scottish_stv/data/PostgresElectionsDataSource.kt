@@ -261,9 +261,9 @@ class PostgresElectionsDataSource(private val database: PostgresDatabase) : Elec
                 """
                 SELECT
                     FirebaseUsers.firebaseId,
-                    FirebaseUsers.userId,
+                    FirebaseUsers.userId
                 FROM Voters 
-                    JOIN FirebaseUsers ON Voters.userId = FirebaseUsers.userId
+                JOIN FirebaseUsers ON Voters.userId = FirebaseUsers.userId
                 WHERE electionId = ?
                 """,
                 electionId

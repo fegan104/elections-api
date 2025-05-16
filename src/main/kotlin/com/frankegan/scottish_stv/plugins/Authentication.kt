@@ -1,5 +1,6 @@
 package com.frankegan.scottish_stv.plugins
 
+import com.frankegan.scottish_stv.data.AuthenticationDataSource
 import com.frankegan.scottish_stv.data.FirebaseAdmin
 import com.frankegan.scottish_stv.model.FirebaseUser
 import com.frankegan.scottish_stv.model.FirebaseUserId
@@ -16,9 +17,9 @@ import kotlinx.coroutines.withContext
 /**
  * Created by @author frankegan on 3/4/23.
  */
-fun Application.configureFirebaseAuth(firebaseAuth: FirebaseAuth) {
+fun Application.configureFirebaseAuth(authDataSource: AuthenticationDataSource) {
     install(Authentication) {
-        firebase(firebaseAuth) {
+        firebase(authDataSource) {
             validate { firebaseToken ->
                 val firebaseUserId = FirebaseUserId(firebaseToken.uid)
                 FirebaseUser(firebaseUserId, firebaseToken.name.orEmpty())
@@ -49,14 +50,14 @@ fun ApplicationRequest.parseAuthorizationHeaderOrNull(): HttpAuthHeader? = try {
     null
 }
 
-class FirebaseImplementationError: Error(
+class FirebaseImplementationError : Error(
     "Firebase auth validate function is not specified, use firebase { validate { ... } } to fix this"
 )
 
 
 ///////////FirebaseAuthProvider//////////
 class FirebaseAuthProvider(
-    private val firebaseAuth: FirebaseAuth,
+    private val authDataSource: AuthenticationDataSource,
     config: FirebaseConfig,
 ) : AuthenticationProvider(config) {
     val authHeader: (ApplicationCall) -> HttpAuthHeader? = config.authHeader
@@ -77,7 +78,7 @@ class FirebaseAuthProvider(
         }
 
         try {
-            val principal = verifyFirebaseIdToken(firebaseAuth, context.call, token, authFunction)
+            val principal = verifyFirebaseIdToken(authDataSource, context.call, token, authFunction)
 
             if (principal != null) {
                 context.principal(principal)
@@ -90,16 +91,14 @@ class FirebaseAuthProvider(
 }
 
 suspend fun verifyFirebaseIdToken(
-    firebaseAuth: FirebaseAuth,
+    authDataSource: AuthenticationDataSource,
     call: ApplicationCall,
     authHeader: HttpAuthHeader,
     tokenData: suspend ApplicationCall.(FirebaseToken) -> Principal?
 ): Principal? {
     val token: FirebaseToken = try {
         if (authHeader.authScheme == "Bearer" && authHeader is HttpAuthHeader.Single) {
-            withContext(Dispatchers.IO) {
-                firebaseAuth.verifyIdToken(authHeader.blob)
-            }
+            authDataSource.verifyIdToken(authHeader.blob)
         } else {
             null
         }
@@ -119,10 +118,10 @@ const val FirebaseJWTAuthKey: String = "FirebaseAuth"
 
 ////////////////////AuthenticationConfig///////////////
 fun AuthenticationConfig.firebase(
-    firebaseAuth: FirebaseAuth,
+    authDataSource: AuthenticationDataSource,
     name: String? = FIREBASE_AUTH,
     configure: FirebaseConfig.() -> Unit
 ) {
-    val provider = FirebaseAuthProvider(firebaseAuth, FirebaseConfig(name).apply(configure))
+    val provider = FirebaseAuthProvider(authDataSource, FirebaseConfig(name).apply(configure))
     register(provider)
 }

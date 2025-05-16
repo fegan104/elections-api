@@ -12,10 +12,10 @@ fun Application.module() {
     val connection = connectToPostgres()
     val database = PostgresDatabase(connection)
     val electionsDataSource: ElectionsDataSource = PostgresElectionsDataSource(database)
-    val firebaseAuth = FirebaseAdmin.auth
+    val authDataSource: AuthenticationDataSource = FirebaseAdmin
     configureContentNegotiation()
-    configureFirebaseAuth(firebaseAuth)
-    configureRouting(routePrefix = "", electionsDataSource, firebaseAuth)
-    configureRouting(routePrefix = "/api/v1", electionsDataSource, firebaseAuth)
+    configureFirebaseAuth(authDataSource)
+    configureRouting(routePrefix = "", electionsDataSource, authDataSource)
+    configureRouting(routePrefix = "/api/v1", electionsDataSource, authDataSource)
     configureCors()
 }

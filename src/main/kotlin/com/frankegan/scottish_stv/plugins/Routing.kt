@@ -1,5 +1,6 @@
 package com.frankegan.scottish_stv.plugins
 
+import com.frankegan.scottish_stv.data.AuthenticationDataSource
 import com.frankegan.scottish_stv.data.ElectionsDataSource
 import com.frankegan.scottish_stv.domain.*
 import com.frankegan.scottish_stv.model.*
@@ -16,11 +17,11 @@ import java.util.*
 fun Application.configureRouting(
     routePrefix: String,
     electionsDataSource: ElectionsDataSource,
-    firebaseAuth: FirebaseAuth,
+    authDataSource: AuthenticationDataSource,
     getUser: GetUser = GetUser(electionsDataSource),
     createUser: CreateUser = CreateUser(electionsDataSource),
     getElections: GetElections = GetElections(electionsDataSource),
-    countVotes: CountVotesUseCase = CountVotesUseCase(electionsDataSource, firebaseAuth),
+    countVotes: CountVotesUseCase = CountVotesUseCase(electionsDataSource, authDataSource),
     saveBallot: SaveBallotUseCase = SaveBallotUseCase(electionsDataSource)
 ) {
     routing {
