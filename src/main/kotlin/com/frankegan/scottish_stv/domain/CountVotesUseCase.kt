@@ -1,8 +1,14 @@
 package com.frankegan.scottish_stv.domain
 
+import com.frankegan.scottish_stv.data.AuthenticationDataSource
 import com.frankegan.scottish_stv.data.ElectionsDataSource
 import com.frankegan.scottish_stv.model.*
 import com.frankegan.scottish_stv.model.RoundAction.*
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.UidIdentifier
+import com.google.firebase.auth.UserIdentifier
+import com.google.firebase.auth.UserRecord
+import kotlin.collections.emptySet
 import kotlin.math.floor
 
 
@@ -10,14 +16,17 @@ import kotlin.math.floor
  * Returns a [Pair] containing a list of the winning candidates, and an
  * additional [Candidate] that represents any exhausted votes.
  */
-class CountVotesUseCase(private val electionsDataSource: ElectionsDataSource) {
+class CountVotesUseCase(
+    private val electionsDataSource: ElectionsDataSource,
+    private val authDataSource: AuthenticationDataSource,
+) {
 
     suspend operator fun invoke(
         electionId: ElectionId,
         numWinners: Int,
     ): Result<ElectionsWinnersResponse> = runCatching {
         val election = electionsDataSource.getElectionById(electionId).getOrThrow()
-        val voters = electionsDataSource.getVoters(electionId).getOrElse { emptyList() }
+        val voters = getVoters(electionId)
         if (election.isOpen) {
             return@runCatching ElectionsWinnersResponse(
                 election = election,
@@ -34,6 +43,29 @@ class CountVotesUseCase(private val electionsDataSource: ElectionsDataSource) {
             voters = voters,
             voteCountingResponse = voteCountingResponse,
         )
+    }
+
+    private suspend fun getVoters(electionId: ElectionId): List<User> {
+        //FirebaseIds and their associated User in our elections database this is a 1:1 relation
+        val firebaseIdsToUserIds: Map<FirebaseUserId, UserId> = electionsDataSource.getVoters(electionId).getOrElse {
+            emptyMap()
+        }
+        //Use firebase admin sdk to query firebase UserRecords for their display names
+        val firebaseIdsToDisplayName: Map<FirebaseUserId, String> = firebaseIdsToUserIds.keys
+            .fold<FirebaseUserId, List<UserIdentifier>>(emptyList()) { acc, firebaseId ->
+                acc + UidIdentifier(firebaseId.id)
+            }.let { identifiers ->
+                authDataSource.getUsers(identifiers).associate { firebaseUser ->
+                    FirebaseUserId(firebaseUser.uid) to firebaseUser.displayName.orEmpty()
+                }
+            }
+
+        return firebaseIdsToUserIds.map { (firebaseId, userId) ->
+            User(
+                id = userId,
+                name = firebaseIdsToDisplayName[firebaseId].orEmpty(),
+            )
+        }
     }
 }
 

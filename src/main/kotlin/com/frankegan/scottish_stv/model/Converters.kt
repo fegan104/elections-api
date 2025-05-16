@@ -75,6 +75,10 @@ fun ResultSet.parseToUser(): User {
     )
 }
 
+fun ResultSet.parseToFirebaseUserPair(): Pair<FirebaseUserId, UserId> {
+    return (FirebaseUserId(getString(1)) to UserId(UUID.fromString(getString(2))))
+}
+
 fun ResultSet.parseToVoteCountingRound(): VoteCountingRound {
     val candidateResult = CandidateResult(
         candidate = ElectionCandidate(

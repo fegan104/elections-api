@@ -12,17 +12,11 @@ repositories {
     mavenCentral()
 }
 
-//java {
-//    sourceCompatibility = JavaVersion.VERSION_17
-//    targetCompatibility = JavaVersion.VERSION_17
-//}
-
 kotlin {
     jvmToolchain(17)
 }
 
 test {
-    // Use the built-in JUnit support of Gradle.
     useJUnitPlatform()
 }
 
