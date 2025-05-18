@@ -88,10 +88,12 @@ class VoteCountingLogicTest {
 
     @Test
     fun test_7_way_3() = runTest {
-        val (winners, _) = countVotes(
+        val result = countVotes(
             MockElectionsDataSource.seven_way,
             numWinners = 3
-        ).getOrThrow().voteCountingResponse!!
+        ).getOrThrow()
+        println(result.voteCountingResponse)
+        val (winners, _) = result.voteCountingResponse!!
         val acceptableNames = listOf(
             CandidateId(UUID.fromString("744cdf5d-f86d-495d-bd94-c77ae32ee4ca")),
             CandidateId(UUID.fromString("c31c4fdd-0dc6-44a5-bd9c-5ec9d71224a1")),
