@@ -15,7 +15,6 @@ fun Application.module() {
     val authDataSource: AuthenticationDataSource = FirebaseAdmin
     configureContentNegotiation()
     configureFirebaseAuth(authDataSource)
-    configureRouting(routePrefix = "", electionsDataSource, authDataSource)
     configureRouting(routePrefix = "/api/v1", electionsDataSource, authDataSource)
     configureCors()
 }

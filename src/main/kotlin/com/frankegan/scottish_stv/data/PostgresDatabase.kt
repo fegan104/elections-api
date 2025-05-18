@@ -2,7 +2,6 @@ package com.frankegan.scottish_stv.data
 
 import com.frankegan.scottish_stv.model.DatabaseIdEncoder
 import com.frankegan.scottish_stv.model.FirebaseUserId
-import com.frankegan.scottish_stv.plugins.ConnectionHolder
 import kotlinx.coroutines.*
 import java.io.Closeable
 import java.sql.Connection
@@ -11,13 +10,12 @@ import java.sql.SQLException
 import java.sql.Timestamp
 import java.time.Instant
 import java.util.concurrent.atomic.AtomicInteger
+import javax.sql.DataSource
 
 /**
  * Created by @author frankegan on 8/5/22.
  */
-class PostgresDatabase(connection: ConnectionHolder): Closeable {
-
-    private val connection: Connection by connection
+class PostgresDatabase(private val connectionPool: DataSource): Closeable {
 
     @OptIn(DelicateCoroutinesApi::class)
     private val Dispatchers.TXN: CoroutineDispatcher by lazy {
@@ -28,7 +26,12 @@ class PostgresDatabase(connection: ConnectionHolder): Closeable {
 
     private suspend fun <R> withConnection(block: suspend Connection.() -> R): R {
         return withContext(Dispatchers.IO) {
-            connection.block()
+            val connection = connectionPool.connection
+            try {
+                connection.block()
+            } finally {
+                connection.close()
+            }
         }
     }
 
@@ -66,6 +69,7 @@ class PostgresDatabase(connection: ConnectionHolder): Closeable {
      * given the lack of thread guarantees in the coroutine's implementation.
      */
     suspend fun <T> withTransaction(block: suspend PostgresDatabase.() -> T): T = withContext(Dispatchers.TXN) {
+        val connection = connectionPool.connection
         connection.autoCommit = (txnCount.incrementAndGet() == 0)
         try {
             val result = this@PostgresDatabase.block()
@@ -78,6 +82,7 @@ class PostgresDatabase(connection: ConnectionHolder): Closeable {
             result
         } finally {
             connection.autoCommit = (txnCount.decrementAndGet() == 0)
+            connection.close()
         }
     }
 
@@ -90,5 +95,5 @@ class PostgresDatabase(connection: ConnectionHolder): Closeable {
         }
     }
 
-    override fun close() = connection.close()
+    override fun close() = connectionPool.connection.close()
 }
