@@ -10,7 +10,7 @@ class ApplicationTest {
 
     @Test
     fun testRoot() = testApplication {
-        client.get("/").apply {
+        client.get("/api/v1/").apply {
             assertEquals(HttpStatusCode.OK, status)
             assertEquals("Hello, 🌎!", bodyAsText())
         }

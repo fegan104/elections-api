@@ -6,10 +6,12 @@ import com.frankegan.scottish_stv.model.*
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
+import org.h2.jdbcx.JdbcDataSource
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
+import java.sql.DriverManager
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
@@ -29,7 +31,12 @@ class PostgresDatabaseTest {
         @JvmStatic
         fun begin() {
             runBlocking {
-                database = PostgresDatabase(MockConnectionHolder())
+                val dataSource = JdbcDataSource().apply {
+                    setURL("jdbc:h2:mem:test;DB_CLOSE_DELAY=-1")
+                    user = "root"
+                    password = ""
+                }
+                database = PostgresDatabase(dataSource)
                 database.createTables()
             }
         }
