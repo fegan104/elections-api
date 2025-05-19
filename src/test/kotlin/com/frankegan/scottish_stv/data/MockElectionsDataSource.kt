@@ -60,7 +60,7 @@ object MockElectionsDataSource : ElectionsDataSource {
                                         }.sortedBy { it.rank },
                                     )
                                 )
-                            }s
+                            }
                         }
                     }
                 }!!

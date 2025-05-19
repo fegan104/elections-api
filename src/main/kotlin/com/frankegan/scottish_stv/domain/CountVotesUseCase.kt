@@ -236,12 +236,14 @@ private fun distributeSurplus(
     val surplus = winner.surplus(quota)
     for (c in candidates) {
         c.dropCandidate(winner)
+        //The total surplus owed to this candidate
         val surplusForCandidate = winner.surplusForCandidate(surplus, c.name.id).toDouble()
 
         for (b in winner.ballots) {
             val nextChoice = b.firstOrNull()
             if (c.name == nextChoice) {
-                c.addBallot(b.drop(1).toMutableList(), surplusForCandidate / winner.ballots.size)
+                // because the total surplus owed to this candidate is spread out over all ballots
+                c.addBallot(b.drop(1).toMutableList(), votesPerBallot = surplusForCandidate / winner.ballots.size)
             }
         }
     }
