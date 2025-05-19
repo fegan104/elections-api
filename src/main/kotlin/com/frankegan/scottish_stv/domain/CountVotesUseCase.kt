@@ -4,13 +4,11 @@ import com.frankegan.scottish_stv.data.AuthenticationDataSource
 import com.frankegan.scottish_stv.data.ElectionsDataSource
 import com.frankegan.scottish_stv.model.*
 import com.frankegan.scottish_stv.model.RoundAction.*
-import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.UidIdentifier
 import com.google.firebase.auth.UserIdentifier
-import com.google.firebase.auth.UserRecord
-import kotlin.collections.emptySet
 import kotlin.math.floor
 
+const val LOGGING = false
 
 /**
  * Returns a [Pair] containing a list of the winning candidates, and an
@@ -89,6 +87,19 @@ private fun countVotes(
         val numVotes = candidatesToVotes.sumOf { it.votes }
         val quota = calculateQuota(numWinners, numVotes)
         candidatesToVotes = candidatesToVotes.sortedDescending().toMutableList()
+
+        if (LOGGING) {
+            println("Round $roundNum:")
+            for (w in winners) {
+                println("🏆: $w")
+            }
+            println("Votes: ${numVotes + exhausted.votes + winners.sumOf { it.votes }}")
+            println("Quota to win: $quota")
+            for (candidate in candidatesToVotes) {
+                println("  $candidate")
+            }
+            println("  Exhausted: ${exhausted.votes}")
+        }
 
         // Update winners
         val roundWinners = findWinners(candidatesToVotes, quota)
@@ -225,7 +236,14 @@ private fun distributeSurplus(
     val surplus = winner.surplus(quota)
     for (c in candidates) {
         c.dropCandidate(winner)
-        c.addSurplus(winner.surplusForCandidate(surplus, c.name.id).toDouble())
+        val surplusForCandidate = winner.surplusForCandidate(surplus, c.name.id).toDouble()
+
+        for (b in winner.ballots) {
+            val nextChoice = b.firstOrNull()
+            if (c.name == nextChoice) {
+                c.addBallot(b.drop(1).toMutableList(), surplusForCandidate / winner.ballots.size)
+            }
+        }
     }
     exhausted.addSurplus(winner.exhaustedBallots(surplus).toDouble())
     return candidates
@@ -268,7 +286,7 @@ private fun redistributeLoser(candidates: MutableList<Candidate>, exhausted: Can
  */
 private fun parseVoteData(
     candidateNames: List<ElectionCandidate>,
-    ballots: List<Ballot>
+    ballots: List<Ballot>,
 ): Pair<List<ElectionCandidate>, List<CandidateRankings>> {
     fun valid(ballot: List<BallotRanking>, numCandidates: Int): Boolean {
         if (ballot.isEmpty() || ballot.size > numCandidates) {
@@ -287,7 +305,7 @@ private fun parseVoteData(
                         candidateNames.first { it.id == ballotRanking.candidateId }
                     }
                 )
-            } else {
+            } else if (LOGGING) {
                 println("❌ $ballot")
             }
         }

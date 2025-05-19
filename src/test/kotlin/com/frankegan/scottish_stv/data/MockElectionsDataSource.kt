@@ -60,9 +60,7 @@ object MockElectionsDataSource : ElectionsDataSource {
                                         }.sortedBy { it.rank },
                                     )
                                 )
-                            } else {
-                                println("❌ $ballot")
-                            }
+                            }s
                         }
                     }
                 }!!
