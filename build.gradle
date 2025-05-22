@@ -2,6 +2,7 @@ plugins {
     id 'org.jetbrains.kotlin.jvm' version '1.8.10'
     id 'io.ktor.plugin' version '2.2.3'
     id 'org.jetbrains.kotlin.plugin.serialization' version '1.8.10'
+    id("app.cash.sqldelight") version "2.1.0"
 }
 
 group "com.frankegan"
@@ -9,11 +10,21 @@ version "0.0.1"
 mainClassName = "com.frankegan.scottish_stv.ApplicationKt"
 
 repositories {
+    google()
     mavenCentral()
 }
 
 kotlin {
     jvmToolchain(17)
+}
+
+sqldelight {
+    databases {
+        create("Database") {
+            packageName.set("com.frankegan.scottish_stv.sqldelight")
+            dialect("app.cash.sqldelight:postgresql-dialect:2.1.0")
+        }
+    }
 }
 
 test {
@@ -34,7 +45,8 @@ dependencies {
     implementation("io.ktor:ktor-server-config-yaml:$ktor_version")
     implementation("com.h2database:h2:2.3.232")
     implementation("ch.qos.logback:logback-classic:$logback_version")
-    implementation('com.google.firebase:firebase-admin:9.1.1')
+    implementation("com.google.firebase:firebase-admin:9.4.3")
+    implementation("app.cash.sqldelight:jdbc-driver:2.1.0")
     implementation("com.zaxxer:HikariCP:4.0.3")
     testImplementation("io.ktor:ktor-server-tests-jvm:$ktor_version")
     testImplementation("org.jetbrains.kotlin:kotlin-test")

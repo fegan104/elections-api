@@ -1,0 +1,7 @@
+CREATE TABLE IF NOT EXISTS Candidates (
+  id uuid NOT NULL PRIMARY KEY,
+  name varchar NOT NULL,
+  electionId uuid NOT NULL REFERENCES Elections (id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_candidates_electionId ON Candidates(electionId);

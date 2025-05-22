@@ -1,0 +1,10 @@
+CREATE TABLE IF NOT EXISTS Voters (
+  id uuid NOT NULL PRIMARY KEY,
+  userId uuid NOT NULL REFERENCES Users (id) ON DELETE CASCADE,
+  electionId uuid NOT NULL REFERENCES Elections (id) ON DELETE CASCADE,
+  UNIQUE (userId, electionId)
+);
+
+CREATE INDEX IF NOT EXISTS idx_voters_userId ON Voters(userId);
+
+CREATE INDEX IF NOT EXISTS idx_voters_electionId ON Voters(electionId);

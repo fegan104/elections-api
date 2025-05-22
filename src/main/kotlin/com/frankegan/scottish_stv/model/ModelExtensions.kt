@@ -1,5 +1,7 @@
 package com.frankegan.scottish_stv.model
 
+import com.frankegan.scottishstv.sqldelight.GetElectionById
+
 /**
  * Created by @author frankegan on 2/3/23.
  */
