@@ -126,7 +126,7 @@ object MockElectionsDataSource : ElectionsDataSource {
         TODO("Not yet implemented")
     }
 
-    override suspend fun saveRankVoteBallot(electionId: ElectionId, voterId: UserId, ballot: Ballot) {
+    override suspend fun saveRankVoteBallot(electionId: ElectionId, voterId: UserId, ballot: Ballot): Result<Unit> {
         TODO("Not yet implemented")
     }
 

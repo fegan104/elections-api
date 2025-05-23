@@ -35,3 +35,17 @@ FROM Administrators
   JOIN Candidates ON Candidates.electionId = Administrators.electionId
   LEFT JOIN Voters ON Voters.electionId = Administrators.electionId
 WHERE Administrators.userId = :userId;
+
+insertElection:
+INSERT INTO Elections (id, name, isOpen) VALUES (?, ?, ?);
+
+closeElection:
+UPDATE Elections SET isOpen = FALSE WHERE id = :electionId;
+
+deleteElection:
+DELETE FROM Elections WHERE id = :electionId;
+
+isElectionOpen:
+SELECT isOpen
+FROM Elections
+WHERE id = :electionId;

@@ -1,0 +1,14 @@
+CREATE TABLE IF NOT EXISTS BallotRankings (
+  id uuid NOT NULL PRIMARY KEY,
+  ballotId uuid NOT NULL REFERENCES Ballots (id) ON DELETE CASCADE,
+  candidateId uuid NOT NULL REFERENCES Candidates (id) ON DELETE CASCADE,
+  ranking integer NOT NULL,
+  UNIQUE (ballotId, ranking)
+);
+
+CREATE INDEX IF NOT EXISTS idx_ballot_rankings_ballotId ON BallotRankings(ballotId);
+
+CREATE INDEX IF NOT EXISTS idx_ballot_rankings_candidateId ON BallotRankings(candidateId);
+
+insertBallotRanking:
+INSERT INTO BallotRankings (id, ballotId, candidateId, ranking) VALUES (?, ?, ?, ?);

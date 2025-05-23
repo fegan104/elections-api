@@ -2,3 +2,20 @@ CREATE TABLE IF NOT EXISTS Users (
   id uuid NOT NULL PRIMARY KEY,
   name varchar NOT NULL
 );
+
+getUserByUserId:
+SELECT Users.id, Users.name
+FROM Users
+WHERE Users.id = :userId;
+
+getUserByFirebaseId:
+SELECT Users.id, Users.name
+FROM FirebaseUsers
+JOIN Users ON Users.id = FirebaseUsers.userId
+WHERE firebaseId = :firebaseId;
+
+insertUser:
+INSERT INTO Users (id, name) VALUES (?, ?);
+
+deleteUser:
+DELETE FROM Users WHERE id = :userId;

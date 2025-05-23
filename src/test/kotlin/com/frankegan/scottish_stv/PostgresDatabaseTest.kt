@@ -1,8 +1,10 @@
 package com.frankegan.scottish_stv
 
+import app.cash.sqldelight.driver.jdbc.asJdbcDriver
 import com.frankegan.scottish_stv.data.*
 import com.frankegan.scottish_stv.domain.CountVotesUseCase
 import com.frankegan.scottish_stv.model.*
+import com.frankegan.scottish_stv.sqldelight.Database
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
@@ -11,8 +13,8 @@ import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
-import java.sql.DriverManager
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
@@ -21,30 +23,31 @@ import kotlin.test.assertTrue
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class PostgresDatabaseTest {
-    private val electionsDataSource by lazy { PostgresElectionsDataSource(database) }
+    private val electionsDataSource: ElectionsDataSource by lazy { SqlDelightElectionsDataSource(database) }
     private val countVotes by lazy { CountVotesUseCase(electionsDataSource, FirebaseAdmin) }
 
     companion object {
-        private lateinit var database: PostgresDatabase
+        private lateinit var database: Database
+        val dataSource = JdbcDataSource().apply {
+            setURL("jdbc:h2:mem:test;DB_CLOSE_DELAY=-1")
+            user = "root"
+            password = ""
+        }
 
         @BeforeAll
         @JvmStatic
         fun begin() {
             runBlocking {
-                val dataSource = JdbcDataSource().apply {
-                    setURL("jdbc:h2:mem:test;DB_CLOSE_DELAY=-1")
-                    user = "root"
-                    password = ""
-                }
-                database = PostgresDatabase(dataSource)
-                database.createTables()
+                val driver = dataSource.asJdbcDriver()
+                database = Database(driver)
+                Database.Schema.create(driver)
             }
         }
 
         @AfterAll
         @JvmStatic
         fun finish() {
-            database.close()
+            dataSource.connection.close()
         }
     }
 
@@ -80,23 +83,23 @@ class PostgresDatabaseTest {
             electionsDataSource.getElectionById(legElectionId).getOrThrow().id
         )
         assertEquals(adminId, electionsDataSource.getUser(adminId).getOrThrow().id)
-        assertThrows<EmptyResultSetException> {
+        assertThrows<Exception> {
             runBlocking {
                 electionsDataSource.getUser(UserId()).getOrThrow()
             }
         }
         tearDownElection(electionsDataSource, legElectionId, adminId)
-        assertThrows<EmptyResultSetException> {
+        assertThrows<Exception> {
             runBlocking {
                 electionsDataSource.getUser(adminId).getOrThrow()
             }
         }
-        assertThrows<EmptyResultSetException> {
+        assertThrows<Exception> {
             runBlocking {
                 electionsDataSource.getElectionById(legElectionId).getOrThrow()
             }
         }
-        assertThrows<EmptyResultSetException> {
+        assertThrows<Exception> {
             runBlocking {
                 electionsDataSource.getElectionCandidates(legElectionId).getOrThrow()
             }
@@ -274,10 +277,7 @@ class PostgresDatabaseTest {
         )
         electionsDataSource.saveElection(election)
         electionsDataSource.closeElection(election.id)
-        val voteResult = runCatching {
-            electionsDataSource.saveRankVoteBallot(legElectionId, adminId, Ballot(rankings = emptyList()))
-        }
-
+        val voteResult = electionsDataSource.saveRankVoteBallot(legElectionId, adminId, Ballot(rankings = emptyList()))
         assertThrows<Exception> { throw voteResult.exceptionOrNull()!! }
         assertEquals("You cannot vote in a closed election.", voteResult.exceptionOrNull()!!.message)
     }

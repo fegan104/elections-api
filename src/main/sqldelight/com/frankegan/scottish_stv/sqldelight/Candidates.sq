@@ -5,3 +5,9 @@ CREATE TABLE IF NOT EXISTS Candidates (
 );
 
 CREATE INDEX IF NOT EXISTS idx_candidates_electionId ON Candidates(electionId);
+
+getElectionCandidates:
+SELECT id, electionId, name FROM Candidates WHERE electionId = :electionId;
+
+insertCandiddates:
+INSERT INTO Candidates (id, name, electionId) VALUES (?, ?, ?);

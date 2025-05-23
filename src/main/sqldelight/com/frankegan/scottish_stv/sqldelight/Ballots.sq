@@ -1,0 +1,18 @@
+CREATE TABLE IF NOT EXISTS Ballots (
+  id uuid NOT NULL PRIMARY KEY,
+  electionId uuid NOT NULL REFERENCES Elections (id) ON DELETE CASCADE
+);
+
+getElectionBallots:
+SELECT
+    Ballots.id AS ballotId,
+    BallotRankings.id AS ballotRankingId,
+    BallotRankings.candidateId AS ballotRankingCandidateId,
+    ranking
+FROM Ballots
+  JOIN BallotRankings ON Ballots.id = BallotRankings.ballotId
+  INNER JOIN Candidates ON BallotRankings.candidateId = Candidates.id
+WHERE Ballots.electionId = :electionId;
+
+insertBallot:
+INSERT INTO Ballots (id, electionId) VALUES (?, ?);

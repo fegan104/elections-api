@@ -8,3 +8,6 @@ CREATE TABLE IF NOT EXISTS Administrators (
 CREATE INDEX IF NOT EXISTS idx_administrators_userId ON Administrators(userId);
 
 CREATE INDEX IF NOT EXISTS idx_administrators_electionId ON Administrators(electionId);
+
+insertAdministrator:
+INSERT INTO Administrators (id, userId, electionId) VALUES (?, ?, ?);
