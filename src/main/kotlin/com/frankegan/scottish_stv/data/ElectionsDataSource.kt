@@ -31,7 +31,7 @@ interface ElectionsDataSource {
 
     suspend fun deleteElection(electionId: ElectionId)
 
-    suspend fun saveRankVoteBallot(electionId: ElectionId, voterId: UserId, ballot: Ballot)
+    suspend fun saveRankVoteBallot(electionId: ElectionId, voterId: UserId, ballot: Ballot): Result<Unit>
 
     suspend fun getVoters(electionId: ElectionId): Result<Map<FirebaseUserId, UserId>>
 }

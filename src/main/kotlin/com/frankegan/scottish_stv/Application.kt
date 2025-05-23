@@ -1,8 +1,9 @@
 package com.frankegan.scottish_stv
 
+import app.cash.sqldelight.driver.jdbc.asJdbcDriver
 import com.frankegan.scottish_stv.data.*
 import com.frankegan.scottish_stv.plugins.*
-import com.google.firebase.auth.FirebaseAuth
+import com.frankegan.scottish_stv.sqldelight.Database
 import io.ktor.server.application.*
 import io.ktor.server.netty.*
 
@@ -10,8 +11,8 @@ fun main(args: Array<String>) = EngineMain.main(args)
 
 fun Application.module() {
     val connection = connectToPostgres()
-    val database = PostgresDatabase(connection)
-    val electionsDataSource: ElectionsDataSource = PostgresElectionsDataSource(database)
+    val sqlDelightDatabase = Database(connection.asJdbcDriver())
+    val electionsDataSource: ElectionsDataSource = SqlDelightElectionsDataSource(sqlDelightDatabase)
     val authDataSource: AuthenticationDataSource = FirebaseAdmin
     configureContentNegotiation()
     configureFirebaseAuth(authDataSource)

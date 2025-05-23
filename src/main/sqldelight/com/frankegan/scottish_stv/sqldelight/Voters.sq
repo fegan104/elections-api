@@ -1,0 +1,21 @@
+CREATE TABLE IF NOT EXISTS Voters (
+  id uuid NOT NULL PRIMARY KEY,
+  userId uuid NOT NULL REFERENCES Users (id) ON DELETE CASCADE,
+  electionId uuid NOT NULL REFERENCES Elections (id) ON DELETE CASCADE,
+  UNIQUE (userId, electionId)
+);
+
+CREATE INDEX IF NOT EXISTS idx_voters_userId ON Voters(userId);
+
+CREATE INDEX IF NOT EXISTS idx_voters_electionId ON Voters(electionId);
+
+insertVoter:
+INSERT INTO Voters (id, userId, electionId) VALUES (?, ?, ?);
+
+getVoters:
+SELECT
+    FirebaseUsers.firebaseId,
+    FirebaseUsers.userId
+FROM Voters
+JOIN FirebaseUsers ON Voters.userId = FirebaseUsers.userId
+WHERE electionId = :electionId;

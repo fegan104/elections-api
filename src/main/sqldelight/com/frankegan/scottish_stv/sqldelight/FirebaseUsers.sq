@@ -1,0 +1,9 @@
+CREATE TABLE IF NOT EXISTS FirebaseUsers (
+  firebaseId varchar NOT NULL PRIMARY KEY,
+  userId uuid NOT NULL REFERENCES Users (id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_firebase_users_userId ON FirebaseUsers(userId);
+
+insertFirebaseUser:
+INSERT INTO FirebaseUsers (firebaseId, userId) VALUES (?, ?);
