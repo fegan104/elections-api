@@ -13,7 +13,9 @@ import com.frankegan.scottish_stv.model.FirebaseUser
 import com.frankegan.scottish_stv.model.FirebaseUserId
 import com.frankegan.scottish_stv.model.User
 import com.frankegan.scottish_stv.model.UserId
+import com.frankegan.scottish_stv.model.reduceByBallot
 import com.frankegan.scottish_stv.model.reduceByElection
+import com.frankegan.scottish_stv.model.reduceToElection
 import com.frankegan.scottish_stv.sqldelight.Database
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -22,7 +24,7 @@ import kotlin.coroutines.CoroutineContext
 
 
 /**
- * Created by @author frankegan on 5/21/25.
+ * A [ElectionsDataSource] that uses SqlDelight to interact with a Postgres database.
  */
 class SqlDelightElectionsDataSource(private val database: Database) : ElectionsDataSource {
 
@@ -40,23 +42,20 @@ class SqlDelightElectionsDataSource(private val database: Database) : ElectionsD
                         )
                     ),
                 )
-            }.executeAsListOrThrowIfEmpty()
-                .groupBy { ballot -> ballot.id }.values
-                .fold(emptyList()) { acc, ballotGroup ->
-                    acc + ballotGroup.reduce { sink, ballot ->
-                        sink.copy(rankings = sink.rankings + ballot.rankings)
-                    }
-                }
+            }.executeAsListOrThrowIfEmpty().groupBy { ballot ->
+                ballot.id
+            }.values.reduceByBallot()
         }
     }
 
     override suspend fun getElectionsForUser(userId: UserId): Result<List<Election>> {
         return runQuery {
-            database.electionsQueries.getElectionsForUser(userId.id) { electionId, electionName, electionIsOpen, administratorId, voterUserId, candidateId, candidateElectionId, candidateName ->
+            database.electionsQueries.getElectionsForUser(userId.id) { electionId, electionName, electionIsOpen, createdAt, administratorId, voterUserId, candidateId, candidateElectionId, candidateName ->
                 Election(
                     id = ElectionId(electionId),
                     isOpen = electionIsOpen,
                     name = electionName,
+                    createdAt = createdAt.toInstant(),
                     administrators = setOf(UserId(administratorId)),
                     voters = voterUserId?.let { setOf(UserId(it)) }.orEmpty(),
                     candidates = setOf(
@@ -67,17 +66,20 @@ class SqlDelightElectionsDataSource(private val database: Database) : ElectionsD
                         )
                     ),
                 )
-            }.executeAsListOrThrowIfEmpty().groupBy { ballot -> ballot.id }.values.reduceByElection()
+            }.executeAsListOrThrowIfEmpty().groupBy { election ->
+                election.id
+            }.values.reduceByElection()
         }
     }
 
     override suspend fun getElectionById(electionId: ElectionId): Result<Election> {
         return runQuery {
-            database.electionsQueries.getElectionById(electionId.id) { electionId, electionName, electionIsOpen, administratorId, voterUserId, candidateId, candidateElectionId, candidateName ->
+            database.electionsQueries.getElectionById(electionId.id) { electionId, electionName, electionIsOpen, createdAt, administratorId, voterUserId, candidateId, candidateElectionId, candidateName ->
                 Election(
                     id = ElectionId(electionId),
                     isOpen = electionIsOpen,
                     name = electionName,
+                    createdAt = createdAt.toInstant(),
                     administrators = setOf(UserId(administratorId)),
                     voters = voterUserId?.let { setOf(UserId(it)) }.orEmpty(),
                     candidates = setOf(
@@ -88,10 +90,7 @@ class SqlDelightElectionsDataSource(private val database: Database) : ElectionsD
                         )
                     ),
                 )
-            }.executeAsListOrThrowIfEmpty()
-                .groupBy { ballot -> ballot.id }.values
-                .reduceByElection()
-                .firstOrNull() ?: error("No election found for id: $electionId")
+            }.executeAsListOrThrowIfEmpty().reduceToElection()
         }
     }
 
@@ -250,12 +249,12 @@ private suspend inline fun <T> runQuery(
     }
 }
 
-class EmptyResultSetException: Exception("Query result is empty.")
+class EmptyResultSetException : Exception("Query result is empty.")
 
-private fun <RowType: Any> ExecutableQuery<RowType>.executeAsOneOrThrow(): RowType {
+private fun <RowType : Any> ExecutableQuery<RowType>.executeAsOneOrThrow(): RowType {
     return executeAsOneOrNull() ?: throw EmptyResultSetException()
 }
 
-private fun <RowType: Any> ExecutableQuery<RowType>.executeAsListOrThrowIfEmpty(): List<RowType> {
+private fun <RowType : Any> ExecutableQuery<RowType>.executeAsListOrThrowIfEmpty(): List<RowType> {
     return executeAsList().also { if (it.isEmpty()) throw EmptyResultSetException() }
 }
