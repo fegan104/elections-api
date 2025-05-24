@@ -38,7 +38,7 @@ FROM Administrators
   JOIN Candidates ON Candidates.electionId = Administrators.electionId
   LEFT JOIN Voters ON Voters.electionId = Administrators.electionId
 WHERE Administrators.userId = :userId
-ORDER BY Elections.isOpen DESC, Elections.createdAt;
+ORDER BY Elections.isOpen DESC, Elections.createdAt DESC;
 
 insertElection:
 INSERT INTO Elections (id, name, isOpen) VALUES (?, ?, ?);
