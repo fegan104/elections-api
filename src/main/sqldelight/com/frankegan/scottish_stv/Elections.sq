@@ -1,7 +1,8 @@
 CREATE TABLE IF NOT EXISTS Elections (
   id uuid PRIMARY KEY NOT NULL,
   name varchar NOT NULL,
-  isOpen boolean NOT NULL
+  isOpen boolean NOT NULL,
+  createdAt TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
 getElectionById:
@@ -9,6 +10,7 @@ SELECT
     Elections.id AS electionId,
     Elections.name AS electionName,
     Elections.isOpen AS electionIsOpen,
+    Elections.createdAt AS createdAt,
     Administrators.userId AS administratorUserId,
     Voters.userId AS voterUserId,
     Candidates.id AS candidateId,
@@ -25,6 +27,7 @@ SELECT
     Administrators.electionId AS electionId,
     Elections.name AS electionName,
     Elections.isOpen AS electionIsOpen,
+    Elections.createdAt AS createdAt,
     Administrators.id AS administratorId,
     Voters.userId AS voterUserId,
     Candidates.id AS candidateId,
@@ -34,7 +37,8 @@ FROM Administrators
   JOIN Elections ON Elections.id = Administrators.electionId
   JOIN Candidates ON Candidates.electionId = Administrators.electionId
   LEFT JOIN Voters ON Voters.electionId = Administrators.electionId
-WHERE Administrators.userId = :userId;
+WHERE Administrators.userId = :userId
+ORDER BY Elections.isOpen DESC, Elections.createdAt;
 
 insertElection:
 INSERT INTO Elections (id, name, isOpen) VALUES (?, ?, ?);

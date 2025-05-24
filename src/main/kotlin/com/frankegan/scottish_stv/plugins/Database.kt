@@ -1,10 +1,10 @@
 package com.frankegan.scottish_stv.plugins
 
+import app.cash.sqldelight.driver.jdbc.asJdbcDriver
+import com.frankegan.scottish_stv.sqldelight.Database
 import com.zaxxer.hikari.HikariConfig
 import com.zaxxer.hikari.HikariDataSource
 import io.ktor.server.application.*
-import java.sql.Connection
-import javax.sql.DataSource
 
 /**
  * Makes a connection to a Postgres database.
@@ -15,10 +15,9 @@ import javax.sql.DataSource
  * - postgres.user -- Username for database connection
  * - postgres.password -- Password for database connection
  *
- * @return [Connection] that represent connection to the database. Please, don't forget to close this connection when
- * your application shuts down by calling [Connection.close]
+ * @return An instance of the generated SQLDelight [Database].
  * */
-fun Application.connectToPostgres(): DataSource {
+fun Application.connectToPostgres(): Database {
     val config = HikariConfig().apply {
         driverClassName = "org.postgresql.Driver"
         jdbcUrl = environment.config.property("postgres.url").getString()
@@ -26,5 +25,6 @@ fun Application.connectToPostgres(): DataSource {
         password = environment.config.property("postgres.password").getString()
         maximumPoolSize = 10
     }
-    return HikariDataSource(config)
+    val connectionPool = HikariDataSource(config)
+    return Database(connectionPool.asJdbcDriver())
 }

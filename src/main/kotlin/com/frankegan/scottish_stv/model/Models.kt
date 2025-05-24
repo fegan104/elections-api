@@ -2,7 +2,6 @@ package com.frankegan.scottish_stv.model
 
 import io.ktor.server.auth.*
 import kotlinx.serialization.Serializable
-import org.postgresql.util.PGobject
 import java.time.Instant
 import java.util.*
 
@@ -10,8 +9,8 @@ import java.util.*
 @JvmInline
 value class ElectionId(
     @Serializable(with = UUIDSerializer::class)
-    override val id: UUID = UUID.randomUUID()
-) : DatabaseIdEncoder {
+    val id: UUID = UUID.randomUUID()
+) {
     companion object {
         operator fun invoke(rawUUID: String?): ElectionId? {
             return try {
@@ -31,14 +30,16 @@ data class Election(
     val administrators: Set<UserId>,
     val candidates: Set<ElectionCandidate>,
     val voters: Set<UserId> = emptySet(),
+    @Serializable(with = InstantSerializer::class)
+    val createdAt: Instant = Instant.now(),
 )
 
 @Serializable
 @JvmInline
 value class CandidateId(
     @Serializable(with = UUIDSerializer::class)
-    override val id: UUID = UUID.randomUUID()
-) : DatabaseIdEncoder
+    val id: UUID = UUID.randomUUID()
+)
 
 @Serializable
 data class ElectionCandidate(
@@ -61,8 +62,8 @@ data class CandidateResult(
 @JvmInline
 value class BallotId(
     @Serializable(with = UUIDSerializer::class)
-    override val id: UUID = UUID.randomUUID()
-) : DatabaseIdEncoder
+    val id: UUID = UUID.randomUUID()
+)
 
 @Serializable
 data class Ballot(
@@ -74,8 +75,8 @@ data class Ballot(
 @JvmInline
 value class BallotRankingId(
     @Serializable(with = UUIDSerializer::class)
-    override val id: UUID = UUID.randomUUID()
-) : DatabaseIdEncoder
+    val id: UUID = UUID.randomUUID()
+)
 
 @Serializable
 data class BallotRanking(
@@ -89,15 +90,11 @@ data class BallotRanking(
 @JvmInline
 value class UserId(
     @Serializable(with = UUIDSerializer::class)
-    override val id: UUID = UUID.randomUUID()
-) : DatabaseIdEncoder
+    val id: UUID = UUID.randomUUID()
+)
 
 @Serializable
 data class User(
     val id: UserId = UserId(),
     val name: String,
 ) : Principal
-
-interface DatabaseIdEncoder {
-    val id: UUID
-}
