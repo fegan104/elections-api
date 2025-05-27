@@ -183,7 +183,7 @@ fun Application.configureRouting(
                                 onSuccess = { winners -> call.respond(winners) },
                                 onFailure = {
                                     application.log.error(it)
-                                    call.respond(HttpStatusCode.InternalServerError)
+                                    call.respond(HttpStatusCode.Forbidden)
                                 }
                             )
                         } else {

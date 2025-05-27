@@ -30,19 +30,19 @@ class SqlDelightElectionsDataSource(private val database: Database) : ElectionsD
 
     override suspend fun getElectionBallots(electionId: ElectionId): Result<List<Ballot>> {
         return runQuery {
-            database.ballotsQueries.getElectionBallots(electionId.id) { ballotId, rankingId, candidateId, ranking ->
+            database.ballotsQueries.getElectionBallots(electionId.id).executeAsListOrThrowIfEmpty().map { row ->
                 Ballot(
-                    id = BallotId(ballotId),
+                    id = BallotId(row.ballotId),
                     rankings = listOf(
                         BallotRanking(
-                            id = BallotRankingId(rankingId),
-                            ballotId = BallotId(ballotId),
-                            candidateId = CandidateId(candidateId),
-                            rank = ranking,
+                            id = BallotRankingId(row.ballotRankingId),
+                            ballotId = BallotId(row.ballotId),
+                            candidateId = CandidateId(row.ballotRankingCandidateId),
+                            rank = row.ranking,
                         )
                     ),
                 )
-            }.executeAsListOrThrowIfEmpty().groupBy { ballot ->
+            }.groupBy { ballot ->
                 ballot.id
             }.values.reduceByBallot()
         }
@@ -50,23 +50,23 @@ class SqlDelightElectionsDataSource(private val database: Database) : ElectionsD
 
     override suspend fun getElectionsForUser(userId: UserId): Result<List<Election>> {
         return runQuery {
-            database.electionsQueries.getElectionsForUser(userId.id) { electionId, electionName, electionIsOpen, createdAt, administratorId, voterUserId, candidateId, candidateElectionId, candidateName ->
+            database.electionsQueries.getElectionsForUser(userId.id).executeAsListOrThrowIfEmpty().map { row ->
                 Election(
-                    id = ElectionId(electionId),
-                    isOpen = electionIsOpen,
-                    name = electionName,
-                    createdAt = createdAt.toInstant(),
-                    administrators = setOf(UserId(administratorId)),
-                    voters = voterUserId?.let { setOf(UserId(it)) }.orEmpty(),
+                    id = ElectionId(row.electionId),
+                    isOpen = row.electionIsOpen,
+                    name = row.electionName,
+                    createdAt = row.createdAt.toInstant(),
+                    administrators = setOf(UserId(row.administratorId)),
+                    voters = row.voterUserId?.let { setOf(UserId(it)) }.orEmpty(),
                     candidates = setOf(
                         ElectionCandidate(
-                            id = CandidateId(candidateId),
-                            name = candidateName,
-                            electionId = ElectionId(electionId),
+                            id = CandidateId(row.candidateId),
+                            name = row.candidateName,
+                            electionId = ElectionId(row.electionId),
                         )
                     ),
                 )
-            }.executeAsListOrThrowIfEmpty().groupBy { election ->
+            }.groupBy { election ->
                 election.id
             }.values.reduceByElection()
         }
@@ -74,23 +74,23 @@ class SqlDelightElectionsDataSource(private val database: Database) : ElectionsD
 
     override suspend fun getElectionById(electionId: ElectionId): Result<Election> {
         return runQuery {
-            database.electionsQueries.getElectionById(electionId.id) { electionId, electionName, electionIsOpen, createdAt, administratorId, voterUserId, candidateId, candidateElectionId, candidateName ->
+            database.electionsQueries.getElectionById(electionId.id).executeAsListOrThrowIfEmpty().map { row ->
                 Election(
-                    id = ElectionId(electionId),
-                    isOpen = electionIsOpen,
-                    name = electionName,
-                    createdAt = createdAt.toInstant(),
-                    administrators = setOf(UserId(administratorId)),
-                    voters = voterUserId?.let { setOf(UserId(it)) }.orEmpty(),
+                    id = ElectionId(row.electionId),
+                    isOpen = row.electionIsOpen,
+                    name = row.electionName,
+                    createdAt = row.createdAt.toInstant(),
+                    administrators = setOf(UserId(row.administratorUserId)),
+                    voters = row.voterUserId?.let { setOf(UserId(it)) }.orEmpty(),
                     candidates = setOf(
                         ElectionCandidate(
-                            id = CandidateId(candidateId),
-                            name = candidateName,
-                            electionId = ElectionId(electionId),
+                            id = CandidateId(row.candidateId),
+                            name = row.candidateName,
+                            electionId = ElectionId(row.electionId),
                         )
                     ),
                 )
-            }.executeAsListOrThrowIfEmpty().reduceToElection()
+            }.reduceToElection()
         }
     }
 
