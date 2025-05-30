@@ -1,18 +1,14 @@
 package com.frankegan.scottish_stv.plugins
 
 import com.frankegan.scottish_stv.data.AuthenticationDataSource
-import com.frankegan.scottish_stv.data.FirebaseAdmin
 import com.frankegan.scottish_stv.model.FirebaseUser
 import com.frankegan.scottish_stv.model.FirebaseUserId
-import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseToken
 import io.ktor.http.auth.*
 import io.ktor.server.application.*
 import io.ktor.server.auth.*
 import io.ktor.server.request.*
 import io.ktor.server.response.*
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 /**
  * Created by @author frankegan on 3/4/23.
@@ -28,17 +24,18 @@ fun Application.configureFirebaseAuth(authDataSource: AuthenticationDataSource) 
     }
 }
 
+typealias VerifiedAuthProducer = suspend ApplicationCall.(FirebaseToken) -> FirebaseUser?
 
 //////////////FirebaseConfig//////////////
 class FirebaseConfig(name: String?) : AuthenticationProvider.Config(name) {
     internal var authHeader: (ApplicationCall) -> HttpAuthHeader? =
         { call -> call.request.parseAuthorizationHeaderOrNull() }
 
-    var firebaseAuthenticationFunction: AuthenticationFunction<FirebaseToken> = {
+    var firebaseAuthenticationFunction: VerifiedAuthProducer = {
         throw FirebaseImplementationError()
     }
 
-    fun validate(validate: suspend ApplicationCall.(FirebaseToken) -> FirebaseUser?) {
+    fun validate(validate: VerifiedAuthProducer) {
         firebaseAuthenticationFunction = validate
     }
 }
@@ -47,6 +44,7 @@ fun ApplicationRequest.parseAuthorizationHeaderOrNull(): HttpAuthHeader? = try {
     parseAuthorizationHeader()
 } catch (ex: IllegalArgumentException) {
     println("failed to parse token")
+    ex.printStackTrace()
     null
 }
 
@@ -61,7 +59,7 @@ class FirebaseAuthProvider(
     config: FirebaseConfig,
 ) : AuthenticationProvider(config) {
     val authHeader: (ApplicationCall) -> HttpAuthHeader? = config.authHeader
-    private val authFunction = config.firebaseAuthenticationFunction
+    private val authFunction: VerifiedAuthProducer = config.firebaseAuthenticationFunction
 
     override suspend fun onAuthenticate(context: AuthenticationContext) {
         val token = authHeader(context.call)
@@ -94,8 +92,8 @@ suspend fun verifyFirebaseIdToken(
     authDataSource: AuthenticationDataSource,
     call: ApplicationCall,
     authHeader: HttpAuthHeader,
-    tokenData: suspend ApplicationCall.(FirebaseToken) -> Principal?
-): Principal? {
+    tokenData: VerifiedAuthProducer,
+): FirebaseUser? {
     val token: FirebaseToken = try {
         if (authHeader.authScheme == "Bearer" && authHeader is HttpAuthHeader.Single) {
             authDataSource.verifyIdToken(authHeader.blob)
