@@ -11,6 +11,10 @@ fun Application.configureCors() {
         allowHost("scottish-stv.firebaseapp.com", schemes = listOf("https"))
         allowHost("scottish-stv.web.app", schemes = listOf("https"))
         allowHost("localhost:3000", schemes = listOf("http"))
+        allowOrigins { origin ->
+            val previewChannelUrl = """^https://scottish-stv--[^/]+\.web\.app(?:/.*)?$""".toRegex()
+            origin.matches(previewChannelUrl)
+        }
         anyMethod()
         allowHeader(HttpHeaders.Authorization)
         allowCredentials = true
