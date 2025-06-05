@@ -17,6 +17,7 @@ fun Application.configureCors() {
         }
         anyMethod()
         allowHeader(HttpHeaders.Authorization)
+        allowHeader(HttpHeaders.ContentType)
         allowCredentials = true
         maxAgeInSeconds = 3600
     }
