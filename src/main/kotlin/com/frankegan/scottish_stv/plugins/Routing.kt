@@ -145,6 +145,7 @@ fun Application.configureRouting(
                 val voteRequests: List<RankedVoteRequest> = try {
                     call.receive()
                 } catch (e: ContentTransformationException) {
+                    application.log.error(e)
                     return@post call.respond(HttpStatusCode.BadRequest)
                 }
                 val ballot = Ballot(
