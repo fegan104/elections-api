@@ -107,7 +107,10 @@ private fun countVotes(
             winners += w
         }
 
-        candidatesToVotes = if (winners.size >= numWinners) {
+        candidatesToVotes = if (
+            //Terminate if we've found enough winners or we've run out of candidates
+            winners.size >= numWinners || candidatesToVotes.isEmpty()
+        ) {
             roundData += voteCountingRound(
                 roundNum = roundNum,
                 numWinners = numWinners,
@@ -128,7 +131,7 @@ private fun countVotes(
                 exhausted = exhausted.votes,
                 rounds = roundData,
             )
-        } else if (roundWinners.sumOf { it.surplus(quota) } > 0.0) {
+        } else if (roundWinners.sumOf { it.surplus(quota) } > 0.0) {//A winner's surplus  needs to be distributed
             roundData += voteCountingRound(
                 roundNum = roundNum,
                 numWinners = numWinners,
@@ -143,7 +146,7 @@ private fun countVotes(
                 exhausted,
                 quota,
             )
-        } else {
+        } else {//A loser needs to be eliminated
             roundData += voteCountingRound(
                 roundNum = roundNum,
                 numWinners = numWinners,
