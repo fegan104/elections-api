@@ -147,4 +147,13 @@ object MockElectionsDataSource : ElectionsDataSource {
     override suspend fun getVoters(electionId: ElectionId): Result<Map<FirebaseUserId, UserId>> {
         return Result.success(emptyMap())
     }
+
+    // The CSV elections store nothing: every count uses seed 0 and is counted afresh.
+    override suspend fun getOrStoreTieBreakSeed(electionId: ElectionId, draw: () -> Long) = Result.success(0L)
+
+    override suspend fun getElectionResult(electionId: ElectionId, numWinners: Int) =
+        Result.success<VoteCountingResponse?>(null)
+
+    override suspend fun saveElectionResult(electionId: ElectionId, numWinners: Int, result: VoteCountingResponse) =
+        Result.success(result)
 }

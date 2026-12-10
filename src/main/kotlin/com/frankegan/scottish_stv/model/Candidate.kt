@@ -32,7 +32,8 @@ data class Candidate(val name: ElectionCandidate, private var _ballots: List<Can
     }
 
     fun exhaustedBallots(surplus: Double): Long {
-        val surplusPerVote = (surplus / _votes) * 10_000
+        // Same per-ballot share as surplusForCandidate, so a surplus splits without gaining or losing votes.
+        val surplusPerVote = surplus / ballots.size
         val exhaustedVotes = ballots.count { it.isEmpty() }
         val result = ceil(exhaustedVotes * surplusPerVote).toLong()
         _votes -= result

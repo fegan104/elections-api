@@ -1,0 +1,28 @@
+-- The seed a closed election's tie-break lot is drawn from. One per election, written once.
+CREATE TABLE IF NOT EXISTS ElectionTieBreakSeeds (
+  electionId uuid PRIMARY KEY NOT NULL REFERENCES Elections (id) ON DELETE CASCADE,
+  seed bigint NOT NULL,
+  drawnAt TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+-- The stored count of a closed election for a given number of seats, as VoteCountingResponse JSON.
+-- Written once; everybody who views the results afterwards gets this row.
+CREATE TABLE IF NOT EXISTS ElectionResults (
+  electionId uuid NOT NULL REFERENCES Elections (id) ON DELETE CASCADE,
+  numWinners integer NOT NULL,
+  result text NOT NULL,
+  countedAt TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (electionId, numWinners)
+);
+
+getTieBreakSeed:
+SELECT seed FROM ElectionTieBreakSeeds WHERE electionId = :electionId;
+
+insertTieBreakSeed:
+INSERT INTO ElectionTieBreakSeeds (electionId, seed) VALUES (:electionId, :seed);
+
+getElectionResult:
+SELECT result FROM ElectionResults WHERE electionId = :electionId AND numWinners = :numWinners;
+
+insertElectionResult:
+INSERT INTO ElectionResults (electionId, numWinners, result) VALUES (:electionId, :numWinners, :result);

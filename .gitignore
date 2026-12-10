@@ -37,3 +37,4 @@ out/
 
 ### Firebase Service Account Key ###
 /src/main/resources/firebase-service-account.json
+.kotlin/

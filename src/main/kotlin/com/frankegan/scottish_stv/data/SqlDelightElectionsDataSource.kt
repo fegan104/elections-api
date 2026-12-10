@@ -13,12 +13,15 @@ import com.frankegan.scottish_stv.model.FirebaseUser
 import com.frankegan.scottish_stv.model.FirebaseUserId
 import com.frankegan.scottish_stv.model.User
 import com.frankegan.scottish_stv.model.UserId
+import com.frankegan.scottish_stv.model.VoteCountingResponse
 import com.frankegan.scottish_stv.model.reduceByBallot
 import com.frankegan.scottish_stv.model.reduceByElection
 import com.frankegan.scottish_stv.model.reduceToElection
 import com.frankegan.scottish_stv.sqldelight.Database
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import java.sql.SQLException
 import java.util.UUID
 import kotlin.coroutines.CoroutineContext
 
@@ -229,7 +232,59 @@ class SqlDelightElectionsDataSource(private val database: Database) : ElectionsD
             }.executeAsListOrThrowIfEmpty().toMap()
         }
     }
+
+    override suspend fun getOrStoreTieBreakSeed(electionId: ElectionId, draw: () -> Long): Result<Long> {
+        return runQuery {
+            val queries = database.electionResultsQueries
+            queries.getTieBreakSeed(electionId.id).executeAsOneOrNull()
+                ?: insertOnce { queries.insertTieBreakSeed(electionId.id, draw()) }
+                    .let { queries.getTieBreakSeed(electionId.id).executeAsOne() }
+        }
+    }
+
+    override suspend fun getElectionResult(electionId: ElectionId, numWinners: Int): Result<VoteCountingResponse?> {
+        return runQuery {
+            database.electionResultsQueries.getElectionResult(electionId.id, numWinners)
+                .executeAsOneOrNull()
+                ?.let { storedResultJson.decodeFromString<VoteCountingResponse>(it) }
+        }
+    }
+
+    override suspend fun saveElectionResult(
+        electionId: ElectionId,
+        numWinners: Int,
+        result: VoteCountingResponse,
+    ): Result<VoteCountingResponse> {
+        return runQuery {
+            val queries = database.electionResultsQueries
+            insertOnce {
+                queries.insertElectionResult(electionId.id, numWinners, storedResultJson.encodeToString(result))
+            }
+            storedResultJson.decodeFromString<VoteCountingResponse>(
+                queries.getElectionResult(electionId.id, numWinners).executeAsOne()
+            )
+        }
+    }
+
+    /**
+     * Runs an insert that may lose a race with another server instance inserting the same key.
+     * The loser's insert fails on the primary key, which is fine: the caller then reads the winner's row.
+     */
+    private inline fun insertOnce(insert: () -> Unit) {
+        try {
+            insert()
+        } catch (e: Exception) {
+            if (!e.isUniqueViolation()) throw e
+        }
+    }
 }
+
+/** Stored results are read back with whatever model is current, so tolerate fields that were removed since. */
+private val storedResultJson = Json { ignoreUnknownKeys = true }
+
+/** Postgres and H2 both report a duplicate key as SQLState 23505. */
+private fun Throwable.isUniqueViolation(): Boolean =
+    generateSequence(this) { it.cause }.any { (it as? SQLException)?.sqlState == "23505" }
 
 /**
  * A convenience method for executing blocking queries on `Dispatchers.IO` the result of the query is wrapped in a

@@ -15,6 +15,26 @@ Congratulations, you now have a local instance of the elections-api running at [
 For active development you can stop the `ktor-app-1` container and instead run or debug the server straight from 
 IntelliJ by running `App`.
 
+## Tests
+
+`./gradlew test` runs the whole suite. It needs no database or Firebase credentials (the database
+tests use in-memory H2), and GitHub Actions runs it on every pull request.
+
+## Database changes
+
+The schema lives in the `.sq` files under `src/main/sqldelight`. On startup the server runs that
+schema, and every statement is `CREATE TABLE/INDEX IF NOT EXISTS`, so a deploy that adds a table
+creates it automatically and leaves existing tables and data alone. Keep new statements idempotent.
+A new column on an existing table needs its own `ALTER TABLE ... ADD COLUMN IF NOT EXISTS`.
+
+## How results are counted
+
+Results use Scottish STV with a fixed Droop quota. A closed election is counted once per number of
+seats and the result is stored, so every viewer sees the same outcome. Ties are broken by the most
+recent earlier round where the tied candidates had different votes, and if they were level at every
+round, by a lot drawn from a seed that is recorded when the election closes and returned with the
+results (`tieBreakSeed`), so anyone can re-run the count.
+
 ## Technologies
 
 This project was built and deployed using the following technologies:
