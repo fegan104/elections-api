@@ -1,6 +1,6 @@
 package com.frankegan.scottish_stv
 
-import com.frankegan.scottish_stv.data.FirebaseAdmin
+import com.frankegan.scottish_stv.data.NoOpAuthenticationDataSource
 import com.frankegan.scottish_stv.data.MockElectionsDataSource
 import com.frankegan.scottish_stv.domain.CountVotesUseCase
 import com.frankegan.scottish_stv.domain.calculateQuota
@@ -20,7 +20,7 @@ import kotlin.test.assertNotEquals
 class VoteCountingLogicTest {
 
     private val electionsDataSource = MockElectionsDataSource
-    private val countVotes = CountVotesUseCase(electionsDataSource, FirebaseAdmin)
+    private val countVotes = CountVotesUseCase(electionsDataSource, NoOpAuthenticationDataSource)
 
     @Test
     fun test_quota() {

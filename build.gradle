@@ -48,7 +48,7 @@ dependencies {
     implementation("com.google.firebase:firebase-admin:9.4.3")
     implementation("app.cash.sqldelight:jdbc-driver:2.1.0")
     implementation("com.zaxxer:HikariCP:4.0.3")
-    testImplementation("io.ktor:ktor-server-tests-jvm:$ktor_version")
+    testImplementation("io.ktor:ktor-server-test-host:$ktor_version")
     testImplementation("org.jetbrains.kotlin:kotlin-test")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.6.4")
 }
