@@ -173,6 +173,52 @@ class CountVotesScenariosTest {
         assertTrue(afterSurplus.exhausted in 13_330..13_334, "About 13,333 votes should exhaust but ${afterSurplus.exhausted} did")
     }
 
+    // ==================== Quota ====================
+    // The quota is recalculated every round as floor(votes still in play / (seats + 1)), so it
+    // drops as winners are removed and as ballots exhaust.
+
+    @Test
+    fun `quota is recalculated after ballots exhaust`() = runTest {
+        val id = data.election(
+            listOf("A", "B", "C"),
+            ballots(4 to listOf("A"), 3 to listOf("B"), 2 to listOf("C")),
+        )
+        val result = count(id, seats = 1)
+
+        // Round 1: 90,000 in play -> 45,000. C's 20,000 then exhausts, leaving 70,000 -> 35,000.
+        assertEquals(listOf(45_000L, 35_000L), result.rounds.map { it.quota })
+        assertEquals(listOf("A"), result.winnerNames())
+    }
+
+    @Test
+    fun `quota is recalculated after a winner is elected`() = runTest {
+        val id = data.election(
+            listOf("A", "B", "C"),
+            ballots(6 to listOf("A", "B"), 3 to listOf("C"), 1 to listOf("B")),
+        )
+        val result = count(id, seats = 2)
+
+        // Round 1: 100,000 in play -> 33,333. A is elected and removed; B (36,664 after A's surplus)
+        // and C (30,000) remain, 66,664 in play -> 22,221.
+        assertEquals(listOf(33_333L, 22_221L), result.rounds.map { it.quota })
+        assertTrue(result.rounds[1].quota < result.rounds[0].quota)
+    }
+
+    @Test
+    fun `quota follows every elimination in a long count`() = runTest {
+        val id = data.election(
+            listOf("A", "B", "C", "D"),
+            ballots(6 to listOf("A"), 4 to listOf("B"), 3 to listOf("C"), 2 to listOf("D")),
+        )
+        val result = count(id, seats = 1)
+
+        // Nobody ranks a second choice, so each elimination removes that candidate's votes:
+        // 150,000 -> 130,000 -> 100,000 in play.
+        assertEquals(listOf(75_000L, 65_000L, 50_000L), result.rounds.map { it.quota })
+        assertEquals(listOf("A"), result.winnerNames())
+        assertEquals(50_000, result.exhausted) // D and C exhausted; A wins before B is eliminated
+    }
+
     @Test
     fun `three seats - elimination and surplus transfers fill every seat`() = runTest {
         val id = data.election(
