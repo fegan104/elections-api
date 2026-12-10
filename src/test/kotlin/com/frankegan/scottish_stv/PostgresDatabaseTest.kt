@@ -23,7 +23,7 @@ import kotlin.test.assertTrue
 @OptIn(ExperimentalCoroutinesApi::class)
 class PostgresDatabaseTest {
     private val electionsDataSource: ElectionsDataSource by lazy { SqlDelightElectionsDataSource(database) }
-    private val countVotes by lazy { CountVotesUseCase(electionsDataSource, FirebaseAdmin) }
+    private val countVotes by lazy { CountVotesUseCase(electionsDataSource, NoOpAuthenticationDataSource) }
 
     companion object {
         private lateinit var database: Database

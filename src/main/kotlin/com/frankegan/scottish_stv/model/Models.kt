@@ -1,6 +1,5 @@
 package com.frankegan.scottish_stv.model
 
-import io.ktor.server.auth.*
 import kotlinx.serialization.Serializable
 import java.time.Instant
 import java.util.*
@@ -97,4 +96,4 @@ value class UserId(
 data class User(
     val id: UserId = UserId(),
     val name: String,
-) : Principal
+)

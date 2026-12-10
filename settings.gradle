@@ -1,1 +1,12 @@
+pluginManagement {
+    // Plugin versions come from gradle.properties so the Kotlin compiler, the serialization
+    // plugin and the Ktor libraries can't drift apart again.
+    plugins {
+        id 'org.jetbrains.kotlin.jvm' version kotlin_version
+        id 'org.jetbrains.kotlin.plugin.serialization' version kotlin_version
+        id 'io.ktor.plugin' version ktor_version
+        id 'app.cash.sqldelight' version sqldelight_version
+    }
+}
+
 rootProject.name = "scottish-stv-api"
