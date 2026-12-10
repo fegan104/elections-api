@@ -44,9 +44,8 @@ fun Application.configureRouting(
             )
         }
         get("$routePrefix/elections/results") {
-            val numWinners = call.request.queryParameters["numWinners"]?.toIntOrNull() ?: return@get call.respond(
-                HttpStatusCode.BadRequest
-            )
+            val numWinners = call.request.queryParameters["numWinners"]?.toIntOrNull()?.takeIf { it >= 1 }
+                ?: return@get call.respond(HttpStatusCode.BadRequest)
             val electionId = ElectionId(call.request.queryParameters["electionId"]) ?: return@get call.respond(
                 HttpStatusCode.BadRequest
             )
@@ -168,7 +167,7 @@ fun Application.configureRouting(
                 val electionId = call.request.queryParameters["electionId"]
                     ?.let { ElectionId(UUID.fromString(it)) }
                     ?: return@post call.respond(HttpStatusCode.BadRequest)
-                val numWinners = call.request.queryParameters["numWinners"]?.toIntOrNull()
+                val numWinners = call.request.queryParameters["numWinners"]?.toIntOrNull()?.takeIf { it >= 1 }
 
                 electionsDataSource.getElectionsForUser(user.id).mapCatching { elections ->
                     elections.first { it.id == electionId }
@@ -176,6 +175,8 @@ fun Application.configureRouting(
                     if (election.isOpen) {
                         electionsDataSource.closeElection(election.id)
                     }
+                    // Draw the tie-break lot as the election closes, before anyone sees a count.
+                    electionsDataSource.getOrStoreTieBreakSeed(election.id, ::drawTieBreakSeed).getOrThrow()
                 }.fold(
                     onSuccess = {
                         if (numWinners != null) {

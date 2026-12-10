@@ -64,6 +64,24 @@ data class VoteCountingRound(
     val candidates: List<CandidateResult>,
     val exhausted: Long,
     val action: RoundAction,
+    /** Ties that had to be broken to decide this round's action, if any. */
+    val tieBreaks: List<TieBreak> = emptyList(),
+)
+
+enum class TieBreakMethod {
+    /** Decided by who had more votes at the most recent earlier round where they differed. */
+    EarlierRound,
+    /** Equal at every round, so decided by the lot drawn from [VoteCountingResponse.tieBreakSeed]. */
+    Lot,
+}
+
+@Serializable
+data class TieBreak(
+    /** The tied candidates. */
+    val candidates: List<ElectionCandidate>,
+    val method: TieBreakMethod,
+    /** For [TieBreakMethod.EarlierRound], the round that decided it. */
+    val decidingRound: Int? = null,
 )
 
 @Serializable
@@ -71,6 +89,11 @@ data class VoteCountingResponse(
     val winners: List<CandidateResult>,
     val exhausted: Long,
     val rounds: List<VoteCountingRound>,
+    /**
+     * The seed the lot was drawn from for this election. Recorded so anyone can re-run the count
+     * and get the same tie-breaks. Kept below 2^53 so it survives a round trip through JavaScript.
+     */
+    val tieBreakSeed: Long? = null,
 )
 
 @Serializable

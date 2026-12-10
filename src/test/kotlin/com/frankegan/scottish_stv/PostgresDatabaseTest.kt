@@ -523,6 +523,68 @@ class PostgresDatabaseTest {
         assertTrue { electionWinners.voteCountingResponse != null }
         countVotes(legElectionId, 1).getOrThrow()
     }
+
+    @Test
+    fun `The first tie-break seed stored is kept`() = runTest {
+        val admin = User(name = "Admin")
+        electionsDataSource.saveUser(admin)
+        val electionId = ElectionId()
+        electionsDataSource.saveElection(
+            Election(
+                id = electionId,
+                name = "Seeded",
+                administrators = setOf(admin.id),
+                candidates = setOf(ElectionCandidate(electionId = electionId, name = "A")),
+            )
+        )
+
+        assertEquals(11L, electionsDataSource.getOrStoreTieBreakSeed(electionId) { 11L }.getOrThrow())
+        assertEquals(11L, electionsDataSource.getOrStoreTieBreakSeed(electionId) { 22L }.getOrThrow())
+        // A racing writer whose insert hits the primary key still reads back the stored seed.
+        database.electionResultsQueries.getTieBreakSeed(electionId.id).executeAsOne().let { assertEquals(11L, it) }
+        tearDownElection(electionsDataSource, electionId, admin.id)
+        assertEquals(null, database.electionResultsQueries.getTieBreakSeed(electionId.id).executeAsOneOrNull())
+    }
+
+    @Test
+    fun `Results are stored once per number of seats and deleted with the election`() = runTest {
+        val admin = User(name = "Admin")
+        electionsDataSource.saveUser(admin)
+        val electionId = ElectionId()
+        val a = ElectionCandidate(electionId = electionId, name = "A")
+        val b = ElectionCandidate(electionId = electionId, name = "B")
+        electionsDataSource.saveElection(
+            Election(id = electionId, name = "Stored", administrators = setOf(admin.id), candidates = setOf(a, b))
+        )
+        val oneSeat = VoteCountingResponse(
+            winners = listOf(CandidateResult(a, 20_000)),
+            exhausted = 0,
+            rounds = listOf(
+                VoteCountingRound(
+                    roundNumber = 1,
+                    quota = 15_001,
+                    winners = listOf(CandidateResult(a, 20_000)),
+                    candidates = listOf(CandidateResult(b, 10_000)),
+                    exhausted = 0,
+                    action = RoundAction.FinishCounting,
+                    tieBreaks = listOf(TieBreak(listOf(a, b), TieBreakMethod.Lot)),
+                )
+            ),
+            tieBreakSeed = 9_007_199_254_740_991,
+        )
+        val other = oneSeat.copy(winners = listOf(CandidateResult(b, 1)))
+
+        assertEquals(null, electionsDataSource.getElectionResult(electionId, 1).getOrThrow())
+        assertEquals(oneSeat, electionsDataSource.saveElectionResult(electionId, 1, oneSeat).getOrThrow())
+        // A second save for the same seats loses: everyone keeps seeing the first count.
+        assertEquals(oneSeat, electionsDataSource.saveElectionResult(electionId, 1, other).getOrThrow())
+        assertEquals(oneSeat, electionsDataSource.getElectionResult(electionId, 1).getOrThrow())
+        // Another number of seats is its own row.
+        assertEquals(other, electionsDataSource.saveElectionResult(electionId, 2, other).getOrThrow())
+
+        tearDownElection(electionsDataSource, electionId, admin.id)
+        assertEquals(null, electionsDataSource.getElectionResult(electionId, 1).getOrThrow())
+    }
 }
 
 private suspend fun tearDownElection(

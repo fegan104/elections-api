@@ -34,4 +34,23 @@ interface ElectionsDataSource {
     suspend fun saveRankVoteBallot(electionId: ElectionId, voterId: UserId, ballot: Ballot): Result<Unit>
 
     suspend fun getVoters(electionId: ElectionId): Result<Map<FirebaseUserId, UserId>>
+
+    /**
+     * Returns the election's tie-break seed, storing [draw]'s value first if none is stored yet.
+     * Once stored, a seed never changes, even if two callers race to store one.
+     */
+    suspend fun getOrStoreTieBreakSeed(electionId: ElectionId, draw: () -> Long): Result<Long>
+
+    /** The stored count of a closed election for [numWinners] seats, or null if it hasn't been counted yet. */
+    suspend fun getElectionResult(electionId: ElectionId, numWinners: Int): Result<VoteCountingResponse?>
+
+    /**
+     * Stores [result] as the count for [numWinners] seats unless one is already stored, and returns
+     * whichever is stored: the first count saved is the one everybody sees.
+     */
+    suspend fun saveElectionResult(
+        electionId: ElectionId,
+        numWinners: Int,
+        result: VoteCountingResponse,
+    ): Result<VoteCountingResponse>
 }

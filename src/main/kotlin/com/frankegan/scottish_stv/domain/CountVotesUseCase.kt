@@ -6,22 +6,37 @@ import com.frankegan.scottish_stv.model.*
 import com.frankegan.scottish_stv.model.RoundAction.*
 import com.google.firebase.auth.UidIdentifier
 import com.google.firebase.auth.UserIdentifier
+import java.security.SecureRandom
 
 const val LOGGING = false
 
+/** Largest integer a JavaScript number holds exactly, so the seed reads the same in the web UI. */
+private const val MAX_SAFE_SEED = (1L shl 53) - 1
+
+/** Draws a fresh, unpredictable tie-break seed. */
+internal fun drawTieBreakSeed(): Long = SecureRandom().nextLong(MAX_SAFE_SEED + 1)
+
 /**
- * Returns a [Pair] containing a list of the winning candidates, and an
- * additional [Candidate] that represents any exhausted votes.
+ * Gets an election's results, counting a closed election the first time they're asked for.
  */
 class CountVotesUseCase(
     private val electionsDataSource: ElectionsDataSource,
     private val authDataSource: AuthenticationDataSource,
 ) {
 
+    /**
+     * Returns the result of a closed election for [numWinners] seats.
+     *
+     * A closed election is counted once per number of seats and the result is stored; every later
+     * request gets the stored result, so viewers can never see different outcomes, even if the
+     * counting code changes later. Ties are broken with a seed drawn once per election (normally
+     * when it closes) and stored alongside, so every seat count of an election uses the same lot.
+     */
     suspend operator fun invoke(
         electionId: ElectionId,
         numWinners: Int,
     ): Result<ElectionsWinnersResponse> = runCatching {
+        require(numWinners >= 1) { "numWinners must be at least 1" }
         val election = electionsDataSource.getElectionById(electionId).getOrThrow()
         val voters = getVoters(electionId)
         if (election.isOpen) {
@@ -31,15 +46,25 @@ class CountVotesUseCase(
             )
         }
 
-        val candidates = electionsDataSource.getElectionCandidates(electionId).getOrElse { emptyList() }
-        val ballots = electionsDataSource.getElectionBallots(electionId).getOrElse { emptyList() }
-        val voteCountingResponse = countVotes(electionId, candidates, ballots, numWinners)
-
         ElectionsWinnersResponse(
             election = election,
             voters = voters,
-            voteCountingResponse = voteCountingResponse,
+            voteCountingResponse = storedOrNewCount(election, numWinners),
         )
+    }
+
+    private suspend fun storedOrNewCount(election: Election, numWinners: Int): VoteCountingResponse {
+        electionsDataSource.getElectionResult(election.id, numWinners).getOrThrow()?.let { return it }
+
+        val seed = electionsDataSource.getOrStoreTieBreakSeed(election.id, ::drawTieBreakSeed).getOrThrow()
+        val candidates = electionsDataSource.getElectionCandidates(election.id).getOrElse { emptyList() }
+        val ballots = electionsDataSource.getElectionBallots(election.id).getOrElse { emptyList() }
+        val result = countVotes(election.id, candidates, ballots, numWinners, seed)
+
+        // Anyone can ask for any number of seats, so only store counts for numbers that make sense;
+        // larger ones are still repeatable because they reuse the stored seed.
+        if (numWinners > candidates.size) return result
+        return electionsDataSource.saveElectionResult(election.id, numWinners, result).getOrThrow()
     }
 
     private suspend fun getVoters(electionId: ElectionId): List<User> {
@@ -66,17 +91,23 @@ class CountVotesUseCase(
     }
 }
 
-private fun countVotes(
+/**
+ * Counts an election. The result depends only on the arguments: the same candidates, ballots, seats
+ * and [tieBreakSeed] always give the same result, whatever order the candidates and ballots arrive in.
+ */
+internal fun countVotes(
     electionId: ElectionId,
     candidates: List<ElectionCandidate>,
     ballots: List<Ballot>,
     numWinners: Int,
+    tieBreakSeed: Long,
 ): VoteCountingResponse {
     val exhausted = Candidate(
         ElectionCandidate(CandidateId(), electionId, "Exhausted"),
         emptyList()
     )
-    val (candidateNames, voteData) = parseVoteData(candidates, ballots)
+    val (candidateNames, voteData) = parseVoteData(candidates.sortedBy { it.id.id }, ballots)
+    val tieBreaker = TieBreaker(candidateNames, tieBreakSeed)
     var candidatesToVotes = awardFirstPref(candidateNames, voteData).toMutableList()
     val winners = mutableSetOf<Candidate>()
     var roundNum = 1
@@ -86,7 +117,9 @@ private fun countVotes(
 
     while (true) {
         val numVotes = candidatesToVotes.sumOf { it.votes }
-        candidatesToVotes = candidatesToVotes.sortedDescending().toMutableList()
+        candidatesToVotes = tieBreaker.sortByVotesDescending(candidatesToVotes).toMutableList()
+        tieBreaker.recordStage(candidatesToVotes)
+        val tieBreaks = mutableListOf<TieBreak>()
 
         if (LOGGING) {
             println("Round $roundNum:")
@@ -127,6 +160,7 @@ private fun countVotes(
                 candidatesToVotes = candidatesToVotes,
                 exhausted = exhausted,
                 action = FinishCounting,
+                tieBreaks = tieBreaks,
             )
 
             return VoteCountingResponse(
@@ -138,8 +172,15 @@ private fun countVotes(
                 },
                 exhausted = exhausted.votes,
                 rounds = roundData,
+                tieBreakSeed = tieBreakSeed,
             )
         } else if (roundWinners.sumOf { it.surplus(quota) } > 0.0) {
+            // The largest surplus transfers first; equal surpluses go by the tie-break rule.
+            val largestSurplus = candidatesToVotes.maxOf { it.surplus(quota) }
+            val transferring = tieBreaker.strongest(
+                candidatesToVotes.filter { it.surplus(quota) == largestSurplus },
+                onTieBroken = { tieBreaks += it },
+            )
             roundData += voteCountingRound(
                 roundNum = roundNum,
                 numWinners = numWinners,
@@ -148,13 +189,20 @@ private fun countVotes(
                 candidatesToVotes = candidatesToVotes,
                 exhausted = exhausted,
                 action = DistributeSurplus,
+                tieBreaks = tieBreaks,
             )
             distributeSurplus(
+                transferring,
                 candidatesToVotes,
                 exhausted,
                 quota,
             )
         } else {
+            val fewestVotes = candidatesToVotes.minOf { it.votes }
+            val eliminated = tieBreaker.weakest(
+                candidatesToVotes.filter { it.votes == fewestVotes },
+                onTieBroken = { tieBreaks += it },
+            )
             roundData += voteCountingRound(
                 roundNum = roundNum,
                 numWinners = numWinners,
@@ -163,8 +211,10 @@ private fun countVotes(
                 candidatesToVotes = candidatesToVotes,
                 exhausted = exhausted,
                 action = RedistributeLoser,
+                tieBreaks = tieBreaks,
             )
             redistributeLoser(
+                eliminated,
                 candidatesToVotes,
                 exhausted,
             )
@@ -182,6 +232,7 @@ private fun voteCountingRound(
     candidatesToVotes: List<Candidate>,
     exhausted: Candidate,
     action: RoundAction,
+    tieBreaks: List<TieBreak>,
 ) = VoteCountingRound(
     roundNumber = roundNum,
     quota = quota,
@@ -194,6 +245,7 @@ private fun voteCountingRound(
     candidates = candidatesToVotes.filter { it !in winners }.map { CandidateResult(it.name, it.votes) },
     exhausted = exhausted.votes,
     action = action,
+    tieBreaks = tieBreaks.toList(),
 )
 
 /**
@@ -217,7 +269,7 @@ private fun awardFirstPref(
     }
     val candidates = ballots.entries.map { (k, v) ->
         Candidate(name = k, _ballots = v)
-    }.shuffled()
+    }
     return candidates
 }
 
@@ -236,16 +288,14 @@ private fun findWinners(candidates: List<Candidate>, quota: Long): List<Candidat
 }
 
 /**
- * Returns the given list of Candidates with the surplus votes from the
- * [Candidate] with the most surplus votes transferred to their next
- * preference.
+ * Transfers [winner]'s surplus votes to their next preferences, removing [winner] from [candidates].
  */
 private fun distributeSurplus(
+    winner: Candidate,
     candidates: MutableList<Candidate>,
     exhausted: Candidate,
     quota: Long,
 ): MutableList<Candidate> {
-    val winner = candidates.maxByOrNull { it.surplus(quota) } ?: return mutableListOf()
     candidates.remove(winner)
     val surplus = winner.surplus(quota)
     for (c in candidates) {
@@ -264,12 +314,13 @@ private fun distributeSurplus(
 }
 
 /**
- * Returns: A list of [Candidate]s with the lowest vote
- * getting [Candidate] removed.
+ * Excludes [eliminated], transferring their ballots to the next preferences.
  */
-private fun redistributeLoser(candidates: MutableList<Candidate>, exhausted: Candidate): MutableList<Candidate> {
-    val fewestVotes = candidates.minOf { it.votes }
-    val eliminated = candidates.findLast { it.votes == fewestVotes } ?: return mutableListOf()
+private fun redistributeLoser(
+    eliminated: Candidate,
+    candidates: MutableList<Candidate>,
+    exhausted: Candidate,
+): MutableList<Candidate> {
     candidates.remove(eliminated)
 
     val startingVotes = eliminated.votes

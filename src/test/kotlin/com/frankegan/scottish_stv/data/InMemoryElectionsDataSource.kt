@@ -13,6 +13,8 @@ class InMemoryElectionsDataSource : ElectionsDataSource {
     private val elections = mutableMapOf<ElectionId, Election>()
     private val candidatesByElection = mutableMapOf<ElectionId, List<ElectionCandidate>>()
     private val ballotsByElection = mutableMapOf<ElectionId, List<Ballot>>()
+    val tieBreakSeeds = mutableMapOf<ElectionId, Long>()
+    val storedResults = mutableMapOf<Pair<ElectionId, Int>, VoteCountingResponse>()
 
     /** Declares an election and returns its id. */
     fun election(
@@ -57,9 +59,21 @@ class InMemoryElectionsDataSource : ElectionsDataSource {
     override suspend fun getVoters(electionId: ElectionId): Result<Map<FirebaseUserId, UserId>> =
         Result.success(emptyMap())
 
+    override suspend fun getOrStoreTieBreakSeed(electionId: ElectionId, draw: () -> Long) =
+        runCatching { tieBreakSeeds.getOrPut(electionId, draw) }
+
+    override suspend fun getElectionResult(electionId: ElectionId, numWinners: Int) =
+        runCatching { storedResults[electionId to numWinners] }
+
+    override suspend fun saveElectionResult(electionId: ElectionId, numWinners: Int, result: VoteCountingResponse) =
+        runCatching { storedResults.getOrPut(electionId to numWinners) { result } }
+
+    override suspend fun closeElection(electionId: ElectionId) {
+        elections[electionId] = elections.getValue(electionId).copy(isOpen = false)
+    }
+
     override suspend fun getElectionsForUser(userId: UserId): Result<List<Election>> = TODO()
     override suspend fun saveElection(election: Election) = TODO()
-    override suspend fun closeElection(electionId: ElectionId) = TODO()
     override suspend fun saveUser(user: User) = TODO()
     override suspend fun saveUser(user: FirebaseUser) = TODO()
     override suspend fun getUser(userId: UserId): Result<User> = TODO()

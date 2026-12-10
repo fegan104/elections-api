@@ -26,4 +26,16 @@ class ApplicationTest {
             assertEquals("Hello, 🌎!", bodyAsText())
         }
     }
+
+    @Test
+    fun `results need at least one seat`() = testApplication {
+        application {
+            configureContentNegotiation()
+            configureFirebaseAuth(NoOpAuthenticationDataSource)
+            configureRouting("/api/v1", InMemoryElectionsDataSource(), NoOpAuthenticationDataSource)
+        }
+        val electionId = java.util.UUID.randomUUID()
+        assertEquals(HttpStatusCode.BadRequest, client.get("/api/v1/elections/results?electionId=$electionId&numWinners=0").status)
+        assertEquals(HttpStatusCode.BadRequest, client.get("/api/v1/elections/results?electionId=$electionId").status)
+    }
 }

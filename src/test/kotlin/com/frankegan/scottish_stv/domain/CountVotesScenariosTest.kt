@@ -326,7 +326,7 @@ class CountVotesScenariosTest {
 
     @Test
     fun `counting is deterministic in outcome across repeated runs`() = runTest {
-        // Candidates are shuffled internally; the result must not depend on that order.
+        // Each run stores nothing new after the first, and the stored result must not change.
         val id = data.election(
             listOf("A", "B", "C", "D"),
             ballots(6 to listOf("A"), 4 to listOf("B", "C"), 3 to listOf("C"), 2 to listOf("D", "C")),
