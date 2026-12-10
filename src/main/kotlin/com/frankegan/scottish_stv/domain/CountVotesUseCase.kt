@@ -107,7 +107,11 @@ private fun countVotes(
             winners += w
         }
 
-        candidatesToVotes = if (winners.size >= numWinners) {
+        candidatesToVotes = if (
+            // Stop once every seat is filled, or when no candidates are left to elect
+            // (more seats than candidates); otherwise there is nobody left to eliminate.
+            winners.size >= numWinners || candidatesToVotes.isEmpty()
+        ) {
             roundData += voteCountingRound(
                 roundNum = roundNum,
                 numWinners = numWinners,
@@ -238,13 +242,11 @@ private fun distributeSurplus(
         c.dropCandidate(winner)
         //The total surplus owed to this candidate
         val surplusForCandidate = winner.surplusForCandidate(surplus, c.name.id).toDouble()
+        val ballotsForCandidate = winner.ballots.filter { it.firstOrNull() == c.name }
 
-        for (b in winner.ballots) {
-            val nextChoice = b.firstOrNull()
-            if (c.name == nextChoice) {
-                // because the total surplus owed to this candidate is spread out over all ballots
-                c.addBallot(b.drop(1).toMutableList(), votesPerBallot = surplusForCandidate / winner.ballots.size)
-            }
+        for (b in ballotsForCandidate) {
+            // The surplus owed to this candidate is spread over the ballots that transfer to them.
+            c.addBallot(b.drop(1).toMutableList(), votesPerBallot = surplusForCandidate / ballotsForCandidate.size)
         }
     }
     exhausted.addSurplus(winner.exhaustedBallots(surplus).toDouble())
@@ -264,7 +266,8 @@ private fun redistributeLoser(candidates: MutableList<Candidate>, exhausted: Can
     for (b in eliminated.ballots) {
         val nextChoice = b.firstOrNull()
         if (nextChoice == null) {
-            exhausted.addBallot(b, eliminated.votes.toDouble())
+            // Each ballot carries its share of the eliminated candidate's votes, not all of them.
+            exhausted.addBallot(b, startingVotes.toDouble() / eliminated.ballots.size)
         }
         for (c in candidates) {
             c.dropCandidate(eliminated)
