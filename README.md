@@ -22,9 +22,10 @@ tests use in-memory H2), and GitHub Actions runs it on every pull request.
 
 ## Database changes
 
-The schema lives in the `.sq` files under `src/main/sqldelight`, and the server does not create or
-migrate tables itself. When a change adds tables or columns, put the SQL in `db/migrations/` and run
-it against the production database before deploying the build that needs it.
+The schema lives in the `.sq` files under `src/main/sqldelight`. On startup the server runs that
+schema, and every statement is `CREATE TABLE/INDEX IF NOT EXISTS`, so a deploy that adds a table
+creates it automatically and leaves existing tables and data alone. Keep new statements idempotent.
+A new column on an existing table needs its own `ALTER TABLE ... ADD COLUMN IF NOT EXISTS`.
 
 ## How results are counted
 
