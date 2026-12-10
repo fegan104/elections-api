@@ -6,7 +6,6 @@ import com.frankegan.scottish_stv.model.*
 import com.frankegan.scottish_stv.model.RoundAction.*
 import com.google.firebase.auth.UidIdentifier
 import com.google.firebase.auth.UserIdentifier
-import kotlin.math.floor
 
 const val LOGGING = false
 
@@ -82,10 +81,11 @@ private fun countVotes(
     val winners = mutableSetOf<Candidate>()
     var roundNum = 1
     val roundData = mutableListOf<VoteCountingRound>()
+    // Droop quota, fixed for the whole count from the total valid first-round votes.
+    val quota = calculateQuota(numWinners, candidatesToVotes.sumOf { it.votes })
 
     while (true) {
         val numVotes = candidatesToVotes.sumOf { it.votes }
-        val quota = calculateQuota(numWinners, numVotes)
         candidatesToVotes = candidatesToVotes.sortedDescending().toMutableList()
 
         if (LOGGING) {
@@ -107,10 +107,17 @@ private fun countVotes(
             winners += w
         }
 
+        // Once only as many candidates remain as there are seats left, they are all elected,
+        // even below quota (exhausted ballots can keep the last seats from reaching it).
+        val continuing = candidatesToVotes.filter { it !in winners }
+        if (winners.size < numWinners && continuing.size <= numWinners - winners.size) {
+            winners += continuing
+        }
+
         candidatesToVotes = if (
-            // Stop once every seat is filled, or when no candidates are left to elect
-            // (more seats than candidates); otherwise there is nobody left to eliminate.
-            winners.size >= numWinners || candidatesToVotes.isEmpty()
+            // Stop once every seat is filled, or when every remaining candidate has been elected
+            // (more seats than candidates).
+            winners.size >= numWinners || candidatesToVotes.all { it in winners }
         ) {
             roundData += voteCountingRound(
                 roundNum = roundNum,
@@ -214,8 +221,11 @@ private fun awardFirstPref(
     return candidates
 }
 
+/**
+ * The Droop quota: the smallest number of votes that only [numWinners] candidates can reach.
+ */
 internal fun calculateQuota(numWinners: Int, numVotes: Long): Long {
-    return floor(numVotes * (1.0 / (1 + numWinners))).toLong()
+    return numVotes / (numWinners + 1) + 1
 }
 
 /**

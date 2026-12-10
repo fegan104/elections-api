@@ -44,7 +44,7 @@ class CountVotesScenariosTest {
         assertEquals(listOf("A"), result.winnerNames())
         assertEquals(60_000, result.winners.single().votes)
         assertEquals(listOf(FinishCounting), result.actions())
-        assertEquals(50_000, result.rounds.single().quota)
+        assertEquals(50_001, result.rounds.single().quota)
         assertEquals(0, result.exhausted)
     }
 
@@ -90,6 +90,7 @@ class CountVotesScenariosTest {
     @Test
     fun `run-off - ballots with no further preference are exhausted at their real value`() = runTest {
         // C's two voters ranked nobody else, so 20,000 votes exhaust when C is eliminated.
+        // Neither A nor B then reaches the fixed quota, so B is eliminated too (exhausting 30,000).
         val id = data.election(
             listOf("A", "B", "C"),
             ballots(4 to listOf("A"), 3 to listOf("B"), 2 to listOf("C")),
@@ -97,8 +98,8 @@ class CountVotesScenariosTest {
         val result = count(id, seats = 1)
 
         assertEquals(listOf("A"), result.winnerNames())
-        assertEquals(20_000, result.exhausted)
-        assertEquals(20_000, result.rounds.last().exhausted)
+        assertEquals(20_000, result.rounds[1].exhausted)
+        assertEquals(50_000, result.exhausted)
     }
 
     @Test
@@ -151,15 +152,15 @@ class CountVotesScenariosTest {
 
         assertEquals(listOf("A", "B"), result.winnerNames())
         assertEquals(listOf(DistributeSurplus, FinishCounting), result.actions())
-        // Quota is 33,333; A's surplus of 26,667 moves to B (rounding may lose a few units).
-        assertEquals(33_333, result.rounds[0].quota)
+        // Quota is 33,334; A's surplus of 26,666 moves to B (rounding may lose a few units).
+        assertEquals(33_334, result.rounds[0].quota)
         val b = result.winners.first { it.candidate.name == "B" }.votes
-        assertTrue(b in 36_660..36_667, "B should have about 36,667 votes but had $b")
+        assertTrue(b in 36_660..36_666, "B should have about 36,666 votes but had $b")
     }
 
     @Test
     fun `two seats - a surplus is split by next preference and the rest exhausts`() = runTest {
-        // Half of A's voters continue to B and half ranked only A. A's 26,667 surplus should
+        // Half of A's voters continue to B and half ranked only A. A's 26,666 surplus should
         // split about evenly: ~13,333 to B and ~13,333 exhausted. No votes should be lost.
         val id = data.election(
             listOf("A", "B", "C", "D"),
@@ -174,49 +175,85 @@ class CountVotesScenariosTest {
     }
 
     // ==================== Quota ====================
-    // The quota is recalculated every round as floor(votes still in play / (seats + 1)), so it
-    // drops as winners are removed and as ballots exhaust.
+    // The Droop quota, floor(total valid votes / (seats + 1)) + 1, is set once from the first-round
+    // votes and never recalculated. When only as many candidates remain as there are seats left,
+    // they are all elected even if below quota.
 
     @Test
-    fun `quota is recalculated after ballots exhaust`() = runTest {
+    fun `quota is the Droop quota`() {
+        assertEquals(50_001, calculateQuota(numWinners = 1, numVotes = 100_000))
+        assertEquals(33_334, calculateQuota(numWinners = 2, numVotes = 100_000))
+        assertEquals(30_001, calculateQuota(numWinners = 3, numVotes = 120_000))
+        assertEquals(1, calculateQuota(numWinners = 1, numVotes = 0))
+    }
+
+    @Test
+    fun `quota stays fixed after ballots exhaust`() = runTest {
         val id = data.election(
             listOf("A", "B", "C"),
             ballots(4 to listOf("A"), 3 to listOf("B"), 2 to listOf("C")),
         )
         val result = count(id, seats = 1)
 
-        // Round 1: 90,000 in play -> 45,000. C's 20,000 then exhausts, leaving 70,000 -> 35,000.
-        assertEquals(listOf(45_000L, 35_000L), result.rounds.map { it.quota })
-        assertEquals(listOf("A"), result.winnerNames())
+        // 90,000 valid votes -> 45,001 in every round, even after 50,000 votes exhaust.
+        assertTrue(result.rounds.size > 1)
+        assertEquals(setOf(45_001L), result.rounds.map { it.quota }.toSet())
     }
 
     @Test
-    fun `quota is recalculated after a winner is elected`() = runTest {
+    fun `quota stays fixed after a winner is elected`() = runTest {
         val id = data.election(
             listOf("A", "B", "C"),
             ballots(6 to listOf("A", "B"), 3 to listOf("C"), 1 to listOf("B")),
         )
         val result = count(id, seats = 2)
 
-        // Round 1: 100,000 in play -> 33,333. A is elected and removed; B (36,664 after A's surplus)
-        // and C (30,000) remain, 66,664 in play -> 22,221.
-        assertEquals(listOf(33_333L, 22_221L), result.rounds.map { it.quota })
-        assertTrue(result.rounds[1].quota < result.rounds[0].quota)
+        assertEquals(listOf(33_334L, 33_334L), result.rounds.map { it.quota })
     }
 
     @Test
-    fun `quota follows every elimination in a long count`() = runTest {
+    fun `the last remaining candidate fills the seat below quota`() = runTest {
+        // A wins one seat outright. Everyone voted for one candidate only, so C's votes exhaust
+        // when C is eliminated and B, the only candidate left, is elected with 30,000 < 30,001.
+        val id = data.election(
+            listOf("A", "B", "C"),
+            ballots(4 to listOf("A"), 3 to listOf("B"), 2 to listOf("C")),
+        )
+        val result = count(id, seats = 2)
+
+        assertEquals(listOf("A", "B"), result.winnerNames())
+        val quota = result.rounds.first().quota
+        assertEquals(30_001, quota)
+        val b = result.winners.first { it.candidate.name == "B" }.votes
+        assertTrue(b < quota, "B should be elected below quota but had $b")
+        assertEquals(FinishCounting, result.rounds.last().action)
+    }
+
+    @Test
+    fun `candidates are elected without a count when they equal the seats left`() = runTest {
+        // Three candidates for three seats: all are elected in the first round, whatever their votes.
+        val id = data.election(
+            listOf("A", "B", "C"),
+            ballots(8 to listOf("A"), 1 to listOf("B"), 1 to listOf("C")),
+        )
+        val result = count(id, seats = 3)
+
+        assertEquals(setOf("A", "B", "C"), result.winnerNames().toSet())
+        assertEquals(listOf(FinishCounting), result.actions())
+    }
+
+    @Test
+    fun `no more candidates than seats can reach a static quota`() = runTest {
+        // With a fixed Droop quota at most two candidates can reach it for two seats,
+        // so the count never elects extra winners that have to be dropped.
         val id = data.election(
             listOf("A", "B", "C", "D"),
-            ballots(6 to listOf("A"), 4 to listOf("B"), 3 to listOf("C"), 2 to listOf("D")),
+            ballots(4 to listOf("A", "B"), 3 to listOf("B", "C"), 3 to listOf("C", "D"), 2 to listOf("D", "A")),
         )
-        val result = count(id, seats = 1)
+        val result = count(id, seats = 2)
 
-        // Nobody ranks a second choice, so each elimination removes that candidate's votes:
-        // 150,000 -> 130,000 -> 100,000 in play.
-        assertEquals(listOf(75_000L, 65_000L, 50_000L), result.rounds.map { it.quota })
-        assertEquals(listOf("A"), result.winnerNames())
-        assertEquals(50_000, result.exhausted) // D and C exhausted; A wins before B is eliminated
+        assertEquals(2, result.winners.size)
+        result.rounds.forEach { round -> assertTrue(round.winners.size <= 2) }
     }
 
     @Test
