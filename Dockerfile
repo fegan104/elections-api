@@ -1,19 +1,20 @@
-# Use an OpenJDK image as the base
-FROM openjdk:17-jdk-slim AS build
+# ---- Stage 1: Build ----
+# The official openjdk images were removed from Docker Hub; Eclipse Temurin is the maintained
+# OpenJDK build. JDK 17 matches the Kotlin toolchain in build.gradle.
+FROM eclipse-temurin:17-jdk AS build
 
-# Set the working directory inside the container
 WORKDIR /app
 
-# Copy Gradle/Maven files and source code
+# Copy Gradle files and source code
 COPY . .
 
 # Build the Ktor application using Gradle
-RUN ./gradlew clean installDist
+RUN ./gradlew clean installDist --no-daemon
 
 # ---- Stage 2: Run ----
-FROM openjdk:17-jdk-slim
+# Only a JRE is needed to run the app, which keeps the image smaller.
+FROM eclipse-temurin:17-jre
 
-# Set the working directory for the app
 WORKDIR /app
 
 # Copy the built application from the build stage
