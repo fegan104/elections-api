@@ -6,9 +6,12 @@ plugins {
 
 }
 
-group "com.frankegan"
-version "0.0.1"
-mainClassName = "com.frankegan.scottish_stv.ApplicationKt"
+group = "com.frankegan"
+version = "0.0.1"
+
+application {
+    mainClass = "com.frankegan.scottish_stv.ApplicationKt"
+}
 
 repositories {
     mavenCentral()

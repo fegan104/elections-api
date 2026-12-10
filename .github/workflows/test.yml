@@ -24,6 +24,10 @@ jobs:
           java-version: '17'
 
       - uses: gradle/actions/setup-gradle@v4
+        with:
+          # Lets CI save and reuse Gradle's configuration cache between runs. Runs on main save it,
+          # pull requests reuse it. Without the secret, CI still works, just without that cache.
+          cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
 
       # The database tests run against in-memory H2, and nothing needs Firebase
       # credentials, so the whole suite runs without any secrets or services.
