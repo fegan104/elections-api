@@ -1,0 +1,6 @@
+# Local build output and caches: the image builds from source.
+.git
+.gradle
+.kotlin
+build
+.idea
