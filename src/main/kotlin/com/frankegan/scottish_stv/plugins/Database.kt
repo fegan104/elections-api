@@ -61,13 +61,18 @@ private fun Application.createMissingTables(driver: SqlDriver, attempts: Int = 3
     }
 }
 /**
- * Columns added to tables after they were first created. SQLDelight doesn't allow `ALTER TABLE` in
- * `.sq` files, and `CREATE TABLE IF NOT EXISTS` won't add a column to an existing table, so each new
- * column is in its table's `.sq` file (for new databases) and here (for existing ones).
- * Every statement must be safe to run on every startup.
+ * Brings existing tables up to date with columns added after they were first created. SQLDelight
+ * doesn't allow `ALTER TABLE` in `.sq` files, and `CREATE TABLE IF NOT EXISTS` won't add a column to
+ * an existing table, so each new column is in its table's `.sq` file (for new databases) and here
+ * (for existing ones). Every statement must be safe to run on every startup.
  */
 internal val ADDED_COLUMNS = listOf(
-    "ALTER TABLE Elections ADD COLUMN IF NOT EXISTS numWinners integer",
+    // Seats became required. Elections from before seats were saved, and any row from when the
+    // column was briefly nullable, count as one seat.
+    "ALTER TABLE Elections ADD COLUMN IF NOT EXISTS numWinners integer NOT NULL DEFAULT 1",
+    "UPDATE Elections SET numWinners = 1 WHERE numWinners IS NULL",
+    "ALTER TABLE Elections ALTER COLUMN numWinners SET DEFAULT 1",
+    "ALTER TABLE Elections ALTER COLUMN numWinners SET NOT NULL",
 )
 
 /** Adds any column in [ADDED_COLUMNS] that an existing database doesn't have yet. */

@@ -25,26 +25,27 @@ class CountVotesUseCase(
 ) {
 
     /**
-     * Returns the result of a closed election.
-     *
-     * The number of seats is the one chosen when the election was created. Elections created before
-     * seats were stored don't have one, so for those the [numWinners] asked for decides, and it's required.
+     * Returns the result of a closed election for the number of seats chosen when it was created.
      *
      * A closed election is counted once per number of seats and the result is stored; every later
      * request gets the stored result, so viewers can never see different outcomes, even if the
      * counting code changes later. Ties are broken with a seed drawn once per election (normally
      * when it closes) and stored alongside, so every seat count of an election uses the same lot.
      */
-    suspend operator fun invoke(
-        electionId: ElectionId,
-        numWinners: Int? = null,
-    ): Result<ElectionsWinnersResponse> = runCatching {
-        if (numWinners != null && numWinners < 1) {
-            throw InvalidRequest("numWinners must be at least 1.")
-        }
+    suspend operator fun invoke(electionId: ElectionId): Result<ElectionsWinnersResponse> =
+        count(electionId, numWinners = null)
+
+    /**
+     * Counts for [numWinners] seats instead of the election's own. Only for tests, which count the
+     * same ballots for different numbers of seats; the API always uses the election's seats.
+     */
+    internal suspend operator fun invoke(electionId: ElectionId, numWinners: Int): Result<ElectionsWinnersResponse> =
+        count(electionId, numWinners)
+
+    private suspend fun count(electionId: ElectionId, numWinners: Int?): Result<ElectionsWinnersResponse> = runCatching {
+        require(numWinners == null || numWinners >= 1) { "numWinners must be at least 1" }
         val election = electionsDataSource.getElectionOrNotFound(electionId)
-        val seats = election.numWinners ?: numWinners
-            ?: throw InvalidRequest("numWinners is required for this election.")
+        val seats = numWinners ?: election.numWinners
         val voters = getVoters(electionId)
         if (election.isOpen) {
             return@runCatching ElectionsWinnersResponse(

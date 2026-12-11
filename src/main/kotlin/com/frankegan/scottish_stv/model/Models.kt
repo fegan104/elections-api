@@ -31,11 +31,8 @@ data class Election(
     val voters: Set<UserId> = emptySet(),
     @Serializable(with = InstantSerializer::class)
     val createdAt: Instant = Instant.now(),
-    /**
-     * Number of seats, chosen when the election is created. Null for elections created before seats
-     * were stored; their results still take the number of seats from the request.
-     */
-    val numWinners: Int? = null,
+    /** Number of seats, chosen when the election is created. */
+    val numWinners: Int = 1,
 )
 
 @Serializable
