@@ -15,6 +15,17 @@ import java.util.*
 data class CreateElectionRequest(
     val name: String,
     val candidates: Set<String>,
+    /** Number of seats to fill. Older clients don't send it, so it defaults to one. */
+    val numWinners: Int = 1,
+)
+
+/** The JSON body of every 4xx response, so clients can tell failures apart. */
+@Serializable
+data class ApiErrorResponse(
+    /** A stable machine-readable code, e.g. `already_voted`. */
+    val error: String,
+    /** A sentence a person can read. */
+    val message: String,
 )
 
 @Serializable

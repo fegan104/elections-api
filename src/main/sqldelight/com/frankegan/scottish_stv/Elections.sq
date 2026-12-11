@@ -2,7 +2,11 @@ CREATE TABLE IF NOT EXISTS Elections (
   id uuid PRIMARY KEY NOT NULL,
   name varchar NOT NULL,
   isOpen boolean NOT NULL,
-  createdAt TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+  createdAt TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  -- The number of seats, chosen when the election is created. NULL for elections created before
+  -- seats were stored; those still take the number of seats from the results request.
+  -- Existing databases get this column from ADDED_COLUMNS in plugins/Database.kt.
+  numWinners integer
 );
 
 getElectionById:
@@ -11,6 +15,7 @@ SELECT
     Elections.name AS electionName,
     Elections.isOpen AS electionIsOpen,
     Elections.createdAt AS createdAt,
+    Elections.numWinners AS numWinners,
     Administrators.userId AS administratorUserId,
     Voters.userId AS voterUserId,
     Candidates.id AS candidateId,
@@ -28,7 +33,8 @@ SELECT
     Elections.name AS electionName,
     Elections.isOpen AS electionIsOpen,
     Elections.createdAt AS createdAt,
-    Administrators.id AS administratorId,
+    Elections.numWinners AS numWinners,
+    Administrators.userId AS administratorUserId,
     Voters.userId AS voterUserId,
     Candidates.id AS candidateId,
     Candidates.electionId AS candidateElectionId,
@@ -41,7 +47,7 @@ WHERE Administrators.userId = :userId
 ORDER BY Elections.isOpen DESC, Elections.createdAt DESC;
 
 insertElection:
-INSERT INTO Elections (id, name, isOpen) VALUES (?, ?, ?);
+INSERT INTO Elections (id, name, isOpen, numWinners) VALUES (?, ?, ?, ?);
 
 closeElection:
 UPDATE Elections SET isOpen = FALSE WHERE id = :electionId;

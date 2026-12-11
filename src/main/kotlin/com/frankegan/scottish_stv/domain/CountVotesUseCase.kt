@@ -25,7 +25,10 @@ class CountVotesUseCase(
 ) {
 
     /**
-     * Returns the result of a closed election for [numWinners] seats.
+     * Returns the result of a closed election.
+     *
+     * The number of seats is the one chosen when the election was created. Elections created before
+     * seats were stored don't have one, so for those the [numWinners] asked for decides, and it's required.
      *
      * A closed election is counted once per number of seats and the result is stored; every later
      * request gets the stored result, so viewers can never see different outcomes, even if the
@@ -34,10 +37,14 @@ class CountVotesUseCase(
      */
     suspend operator fun invoke(
         electionId: ElectionId,
-        numWinners: Int,
+        numWinners: Int? = null,
     ): Result<ElectionsWinnersResponse> = runCatching {
-        require(numWinners >= 1) { "numWinners must be at least 1" }
-        val election = electionsDataSource.getElectionById(electionId).getOrThrow()
+        if (numWinners != null && numWinners < 1) {
+            throw InvalidRequest("numWinners must be at least 1.")
+        }
+        val election = electionsDataSource.getElectionOrNotFound(electionId)
+        val seats = election.numWinners ?: numWinners
+            ?: throw InvalidRequest("numWinners is required for this election.")
         val voters = getVoters(electionId)
         if (election.isOpen) {
             return@runCatching ElectionsWinnersResponse(
@@ -49,7 +56,7 @@ class CountVotesUseCase(
         ElectionsWinnersResponse(
             election = election,
             voters = voters,
-            voteCountingResponse = storedOrNewCount(election, numWinners),
+            voteCountingResponse = storedOrNewCount(election, seats),
         )
     }
 
