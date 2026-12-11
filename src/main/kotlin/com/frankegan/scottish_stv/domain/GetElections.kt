@@ -9,10 +9,13 @@ import io.ktor.server.response.*
 /**
  * Created by @author frankegan on 3/22/23.
  */
-class GetElections(private val electionsDataSource: ElectionsDataSource) {
+class GetElections(
+    private val electionsDataSource: ElectionsDataSource,
+    private val getUser: GetUser = GetUser(electionsDataSource),
+) {
 
-    suspend operator fun invoke(firebaseUserId: FirebaseUserId): Result<List<Election>> {
-        return electionsDataSource.getUser(firebaseUserId).flatMap { user ->
+    suspend operator fun invoke(firebaseUser: FirebaseUser): Result<List<Election>> {
+        return getUser(firebaseUser).flatMap { user ->
             electionsDataSource.getElectionsForUser(user.id)
         }
     }

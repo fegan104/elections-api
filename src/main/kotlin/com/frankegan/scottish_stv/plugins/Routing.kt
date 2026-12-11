@@ -19,8 +19,7 @@ fun Application.configureRouting(
     electionsDataSource: ElectionsDataSource,
     authDataSource: AuthenticationDataSource,
     getUser: GetUser = GetUser(electionsDataSource),
-    createUser: CreateUser = CreateUser(electionsDataSource),
-    getElections: GetElections = GetElections(electionsDataSource),
+    getElections: GetElections = GetElections(electionsDataSource, getUser),
     countVotes: CountVotesUseCase = CountVotesUseCase(electionsDataSource, authDataSource),
     saveBallot: SaveBallotUseCase = SaveBallotUseCase(electionsDataSource)
 ) {
@@ -51,7 +50,7 @@ fun Application.configureRouting(
             get("$routePrefix/users/authenticated") {
                 val firebaseUser: FirebaseUser =
                     call.principal() ?: return@get call.respond(HttpStatusCode.Unauthorized)
-                val user = getUser(firebaseUser.id).onFailure { reason ->
+                val user = getUser(firebaseUser).onFailure { reason ->
                     this@configureRouting.log.debug("FirebaseId = ${firebaseUser.id}")
                     this@configureRouting.log.error("Failed to get authenticated user", reason)
                 }.getOrNull() ?: return@get call.respond(HttpStatusCode.Forbidden)
@@ -60,19 +59,15 @@ fun Application.configureRouting(
             post("$routePrefix/users/create") {
                 val firebaseUser: FirebaseUser =
                     call.principal() ?: return@post call.respond(HttpStatusCode.Unauthorized)
-                createUser(firebaseUser).fold(
-                    onSuccess = { user ->
-                        call.respond(user)
-                    },
-                    onFailure = {
-                        call.respond(HttpStatusCode.Conflict)
-                    }
-                )
+                // Signed-in users are registered on their first request, so the sign-up form's call
+                // can arrive after that. Answer it with the existing user instead of a conflict.
+                val user = getUser(firebaseUser).getOrThrow()
+                call.respond(user)
             }
             get("$routePrefix/users/{userId}") {
                 val firebaseUser: FirebaseUser =
                     call.principal() ?: return@get call.respond(HttpStatusCode.Unauthorized)
-                val user = getUser(firebaseUser.id).getOrNull() ?: return@get call.respond(HttpStatusCode.Unauthorized)
+                val user = getUser(firebaseUser).getOrNull() ?: return@get call.respond(HttpStatusCode.Unauthorized)
                 val pathUserId = call.parameters["userId"] ?: return@get call.respond(HttpStatusCode.BadRequest)
                 if (user.id != UserId(UUID.fromString(pathUserId))) {
                     return@get call.respond(HttpStatusCode.Forbidden)
@@ -82,7 +77,7 @@ fun Application.configureRouting(
             get("$routePrefix/elections") {
                 val firebaseUser: FirebaseUser =
                     call.principal() ?: return@get call.respond(HttpStatusCode.Unauthorized)
-                getElections(firebaseUser.id).fold(
+                getElections(firebaseUser).fold(
                     onSuccess = { elections ->
                         call.respond(elections)
                     },
@@ -94,7 +89,7 @@ fun Application.configureRouting(
             post("$routePrefix/elections/create") {
                 val firebaseUser: FirebaseUser =
                     call.principal() ?: return@post call.respond(HttpStatusCode.Unauthorized)
-                val user = electionsDataSource.getUser(firebaseUser.id).getOrNull() ?: return@post call.respond(
+                val user = getUser(firebaseUser).getOrNull() ?: return@post call.respond(
                     HttpStatusCode.Unauthorized
                 )
                 val createElectionRequest: CreateElectionRequest = try {
@@ -109,7 +104,7 @@ fun Application.configureRouting(
             post("$routePrefix/elections/vote") {
                 val firebaseUser: FirebaseUser =
                     call.principal() ?: return@post call.respond(HttpStatusCode.Unauthorized)
-                val user = electionsDataSource.getUser(firebaseUser.id).getOrNull()
+                val user = getUser(firebaseUser).getOrNull()
                     ?: return@post call.respond(HttpStatusCode.Unauthorized)
                 val electionId = parseElectionId(call.request.queryParameters["electionId"])
 
@@ -132,7 +127,7 @@ fun Application.configureRouting(
                 val firebaseUser: FirebaseUser = call.principal() ?: return@post call.respond(
                     HttpStatusCode.Unauthorized
                 )
-                val user = electionsDataSource.getUser(firebaseUser.id).getOrNull()
+                val user = getUser(firebaseUser).getOrNull()
                     ?: return@post call.respond(HttpStatusCode.Unauthorized)
                 val electionId = parseElectionId(call.request.queryParameters["electionId"])
 

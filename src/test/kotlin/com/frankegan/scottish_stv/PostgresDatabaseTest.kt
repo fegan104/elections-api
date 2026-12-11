@@ -15,6 +15,7 @@ import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
+import java.util.UUID
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
@@ -58,6 +59,17 @@ class PostgresDatabaseTest {
         fun finish() {
             dataSource.connection.close()
         }
+    }
+
+    @Test
+    fun `A signed-in Firebase user is registered once, on first use`() = runTest {
+        val getUser = GetUser(electionsDataSource)
+        val firebaseUser = FirebaseUser(FirebaseUserId("google-${UUID.randomUUID()}"), "Ada Lovelace")
+        val first = getUser(firebaseUser).getOrThrow()
+        assertEquals("Ada Lovelace", first.name)
+        // A second registration attempt (e.g. a racing request) hits the primary key and is ignored.
+        electionsDataSource.saveUser(firebaseUser)
+        assertEquals(first, getUser(firebaseUser).getOrThrow())
     }
 
     @Test
