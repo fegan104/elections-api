@@ -21,7 +21,7 @@ class InMemoryElectionsDataSource : ElectionsDataSource {
         candidateNames: List<String>,
         ballots: List<List<String>>,
         isOpen: Boolean = false,
-        numWinners: Int? = null,
+        numWinners: Int = 1,
     ): ElectionId {
         val electionId = ElectionId()
         val candidates = candidateNames.map { ElectionCandidate(electionId = electionId, name = it) }

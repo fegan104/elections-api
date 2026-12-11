@@ -40,7 +40,7 @@ A request that can't be done gets a 4xx with a JSON body like
 
 Results use Scottish STV with a fixed Droop quota. The number of seats is chosen when the election
 is created (`numWinners` in the create request, default 1), so it can't be changed after people see
-the results; elections created before that still take `numWinners` from the results request. A closed election is counted once per number of
+the results. Elections created before seats were saved count as one seat. A closed election is counted once per number of
 seats and the result is stored, so every viewer sees the same outcome. Ties are broken by the most
 recent earlier round where the tied candidates had different votes, and if they were level at every
 round, by a lot drawn from a seed that is recorded when the election closes and returned with the

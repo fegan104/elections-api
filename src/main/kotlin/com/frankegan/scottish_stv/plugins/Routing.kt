@@ -37,12 +37,9 @@ fun Application.configureRouting(
             call.respond(election)
         }
         get("$routePrefix/elections/results") {
-            val requestedNumWinners = call.request.queryParameters["numWinners"]?.let {
-                it.toIntOrNull() ?: throw InvalidRequest("numWinners must be a number.")
-            }
             val electionId = parseElectionId(call.request.queryParameters["electionId"])
 
-            val winnersResponse = countVotes(electionId, requestedNumWinners).getOrThrow()
+            val winnersResponse = countVotes(electionId).getOrThrow()
             // A closed election's results never change, so they can be cached; an open one's can't.
             call.response.header(
                 HttpHeaders.CacheControl,
@@ -138,7 +135,6 @@ fun Application.configureRouting(
                 val user = electionsDataSource.getUser(firebaseUser.id).getOrNull()
                     ?: return@post call.respond(HttpStatusCode.Unauthorized)
                 val electionId = parseElectionId(call.request.queryParameters["electionId"])
-                val requestedNumWinners = call.request.queryParameters["numWinners"]?.toIntOrNull()
 
                 val election = electionsDataSource.getElectionOrNotFound(electionId)
                 if (user.id !in election.administrators) throw NotAdministrator()
@@ -148,11 +144,7 @@ fun Application.configureRouting(
                 // Draw the tie-break lot as the election closes, before anyone sees a count.
                 electionsDataSource.getOrStoreTieBreakSeed(election.id, ::drawTieBreakSeed).getOrThrow()
 
-                if (election.numWinners != null || requestedNumWinners != null) {
-                    call.respond(countVotes(electionId, requestedNumWinners).getOrThrow())
-                } else {
-                    call.respond(HttpStatusCode.OK)
-                }
+                call.respond(countVotes(electionId).getOrThrow())
             }
         }
     }

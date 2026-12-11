@@ -3,10 +3,9 @@ CREATE TABLE IF NOT EXISTS Elections (
   name varchar NOT NULL,
   isOpen boolean NOT NULL,
   createdAt TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  -- The number of seats, chosen when the election is created. NULL for elections created before
-  -- seats were stored; those still take the number of seats from the results request.
-  -- Existing databases get this column from ADDED_COLUMNS in plugins/Database.kt.
-  numWinners integer
+  -- The number of seats, chosen when the election is created. Elections from before seats were
+  -- saved have 1. Existing databases get this column from ADDED_COLUMNS in plugins/Database.kt.
+  numWinners integer NOT NULL DEFAULT 1
 );
 
 getElectionById:

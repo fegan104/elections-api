@@ -31,11 +31,9 @@ class ApplicationTest {
     }
 
     @Test
-    fun `results need at least one seat`() = testApplication {
+    fun `results for an unknown election are a 404`() = testApplication {
         app(InMemoryElectionsDataSource())
         val electionId = java.util.UUID.randomUUID()
-        assertEquals(HttpStatusCode.BadRequest, client.get("/api/v1/elections/results?electionId=$electionId&numWinners=0").status)
-        // Without a number of seats the election decides, and there is no such election.
         assertEquals(HttpStatusCode.NotFound, client.get("/api/v1/elections/results?electionId=$electionId").status)
     }
 
@@ -84,7 +82,7 @@ class ApplicationTest {
     }
 
     @Test
-    fun `an election with stored seats ignores the number of seats in the request`() = testApplication {
+    fun `results use the election's seats and ignore any number in the request`() = testApplication {
         val dataSource = InMemoryElectionsDataSource()
         val electionId = dataSource.election(
             listOf("A", "B", "C"),
@@ -95,15 +93,6 @@ class ApplicationTest {
         val body = client.get("/api/v1/elections/results?electionId=${electionId.id}&numWinners=1").bodyAsText()
         val winners = Json.parseToJsonElement(body).jsonObject["voteCountingResponse"]!!.jsonObject["winners"]!!.jsonArray
         assertEquals(2, winners.size)
-    }
-
-    @Test
-    fun `older elections without stored seats still need numWinners`() = testApplication {
-        val dataSource = InMemoryElectionsDataSource()
-        val electionId = dataSource.election(listOf("A", "B"), ballots = listOf(listOf("A")))
-        app(dataSource)
-        assertEquals(HttpStatusCode.BadRequest, client.get("/api/v1/elections/results?electionId=${electionId.id}").status)
-        assertEquals(HttpStatusCode.OK, client.get("/api/v1/elections/results?electionId=${electionId.id}&numWinners=1").status)
     }
 
     @Test

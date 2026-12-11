@@ -4,6 +4,7 @@ import app.cash.sqldelight.driver.jdbc.asJdbcDriver
 import com.frankegan.scottish_stv.data.*
 import com.frankegan.scottish_stv.domain.*
 import com.frankegan.scottish_stv.model.*
+import com.frankegan.scottish_stv.plugins.ADDED_COLUMNS
 import com.frankegan.scottish_stv.plugins.addMissingColumns
 import com.frankegan.scottish_stv.sqldelight.Database
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -330,8 +331,7 @@ class PostgresDatabaseTest {
         assertEquals(setOf(admin.id), electionsDataSource.getElectionsForUser(admin.id).getOrThrow().single().administrators)
 
         electionsDataSource.closeElection(electionId)
-        // A different number in the request is ignored once the election has its own.
-        val result = countVotes(electionId, numWinners = 1).getOrThrow()
+        val result = countVotes(electionId).getOrThrow()
         assertEquals(2, result.voteCountingResponse!!.winners.size)
         tearDownElection(electionsDataSource, electionId, admin.id)
     }
@@ -339,6 +339,31 @@ class PostgresDatabaseTest {
     @Test
     fun `Adding missing columns again is harmless`() {
         addMissingColumns(dataSource.asJdbcDriver())
+    }
+
+    @Test
+    fun `An election saved before seats were required gets one seat`() {
+        val driver = dataSource.asJdbcDriver()
+        dataSource.connection.use { connection ->
+            connection.createStatement().use { statement ->
+                statement.execute("CREATE TABLE OldElections (id uuid PRIMARY KEY, numWinners integer)")
+                statement.execute("INSERT INTO OldElections VALUES (RANDOM_UUID(), NULL)")
+            }
+        }
+        // Same statements as ADDED_COLUMNS, on a copy of the old nullable column.
+        for (statement in ADDED_COLUMNS) {
+            driver.execute(null, statement.replace("Elections", "OldElections"), 0)
+        }
+        dataSource.connection.use { connection ->
+            connection.createStatement().use { statement ->
+                statement.executeQuery("SELECT numWinners FROM OldElections").use { rows ->
+                    rows.next()
+                    assertEquals(1, rows.getInt(1))
+                }
+                assertThrows<Exception> { statement.execute("INSERT INTO OldElections VALUES (RANDOM_UUID(), NULL)") }
+                statement.execute("DROP TABLE OldElections")
+            }
+        }
     }
 
     @Test
