@@ -12,6 +12,7 @@ fun Application.module() {
     val electionsDataSource: ElectionsDataSource = SqlDelightElectionsDataSource(sqlDelightDatabase)
     val authDataSource: AuthenticationDataSource = FirebaseAdmin
     configureContentNegotiation()
+    configureStatusPages()
     configureFirebaseAuth(authDataSource)
     configureRouting(routePrefix = "/api/v1", electionsDataSource, authDataSource)
     configureCors()

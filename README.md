@@ -25,11 +25,22 @@ tests use in-memory H2), and GitHub Actions runs it on every pull request.
 The schema lives in the `.sq` files under `src/main/sqldelight`. On startup the server runs that
 schema, and every statement is `CREATE TABLE/INDEX IF NOT EXISTS`, so a deploy that adds a table
 creates it automatically and leaves existing tables and data alone. Keep new statements idempotent.
-A new column on an existing table needs its own `ALTER TABLE ... ADD COLUMN IF NOT EXISTS`.
+A new column on an existing table goes in its `CREATE TABLE` (for new databases) and in
+`ADDED_COLUMNS` in `plugins/Database.kt` as `ALTER TABLE ... ADD COLUMN IF NOT EXISTS` (for existing
+ones), because SQLDelight doesn't allow `ALTER TABLE` in `.sq` files.
+
+## Errors
+
+A request that can't be done gets a 4xx with a JSON body like
+`{"error": "already_voted", "message": "You've already voted in this election."}`. The codes are
+`invalid_request`, `invalid_ballot`, `invalid_election` (400), `not_administrator` (403),
+`election_not_found` (404), and `election_closed`, `already_voted` (409).
 
 ## How results are counted
 
-Results use Scottish STV with a fixed Droop quota. A closed election is counted once per number of
+Results use Scottish STV with a fixed Droop quota. The number of seats is chosen when the election
+is created (`numWinners` in the create request, default 1), so it can't be changed after people see
+the results; elections created before that still take `numWinners` from the results request. A closed election is counted once per number of
 seats and the result is stored, so every viewer sees the same outcome. Ties are broken by the most
 recent earlier round where the tied candidates had different votes, and if they were level at every
 round, by a lot drawn from a seed that is recorded when the election closes and returned with the

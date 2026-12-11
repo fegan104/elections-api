@@ -2,8 +2,9 @@ package com.frankegan.scottish_stv
 
 import app.cash.sqldelight.driver.jdbc.asJdbcDriver
 import com.frankegan.scottish_stv.data.*
-import com.frankegan.scottish_stv.domain.CountVotesUseCase
+import com.frankegan.scottish_stv.domain.*
 import com.frankegan.scottish_stv.model.*
+import com.frankegan.scottish_stv.plugins.addMissingColumns
 import com.frankegan.scottish_stv.sqldelight.Database
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.runBlocking
@@ -14,6 +15,7 @@ import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 /**
@@ -46,6 +48,7 @@ class PostgresDatabaseTest {
                 }
                 database = Database(driver)
                 Database.Schema.create(driver)
+                addMissingColumns(driver)
             }
         }
 
@@ -283,8 +286,59 @@ class PostgresDatabaseTest {
         electionsDataSource.saveElection(election)
         electionsDataSource.closeElection(election.id)
         val voteResult = electionsDataSource.saveRankVoteBallot(legElectionId, adminId, Ballot(rankings = emptyList()))
-        assertThrows<Exception> { throw voteResult.exceptionOrNull()!! }
-        assertEquals("You cannot vote in a closed election.", voteResult.exceptionOrNull()!!.message)
+        assertIs<ElectionClosed>(voteResult.exceptionOrNull())
+    }
+
+    @Test
+    fun `A second ballot from the same voter is rejected and nothing is saved`() = runTest {
+        val electionId = ElectionId()
+        val voter = User(UserId(), "Voter")
+        electionsDataSource.saveUser(voter)
+        val red = ElectionCandidate(electionId = electionId, name = "Reds")
+        val green = ElectionCandidate(electionId = electionId, name = "Greens")
+        electionsDataSource.saveElection(
+            Election(electionId, name = "Once", administrators = setOf(voter.id), candidates = setOf(red, green), numWinners = 1)
+        )
+        val saveBallot = SaveBallotUseCase(electionsDataSource)
+
+        saveBallot(electionId, voter.id, Ballot(rankings = listOf(BallotRanking(candidateId = red.id, rank = 1)))).getOrThrow()
+        val second = saveBallot(electionId, voter.id, Ballot(rankings = listOf(BallotRanking(candidateId = green.id, rank = 1))))
+        assertIs<AlreadyVoted>(second.exceptionOrNull())
+
+        // Even when the use case's own check is skipped (two requests at once), the database refuses it.
+        val racing = electionsDataSource.saveRankVoteBallot(
+            electionId, voter.id, Ballot(rankings = listOf(BallotRanking(candidateId = green.id, rank = 1)))
+        )
+        assertIs<AlreadyVoted>(racing.exceptionOrNull())
+        assertEquals(1, electionsDataSource.getElectionBallots(electionId).getOrThrow().size)
+        tearDownElection(electionsDataSource, electionId, voter.id)
+    }
+
+    @Test
+    fun `The number of seats is stored and used for the results`() = runTest {
+        val electionId = ElectionId()
+        val admin = User(UserId(), "Admin")
+        electionsDataSource.saveUser(admin)
+        val candidates = listOf("A", "B", "C").map { ElectionCandidate(electionId = electionId, name = it) }
+        electionsDataSource.saveElection(
+            Election(electionId, name = "Two seats", administrators = setOf(admin.id), candidates = candidates.toSet(), numWinners = 2)
+        )
+        val stored = electionsDataSource.getElectionById(electionId).getOrThrow()
+        assertEquals(2, stored.numWinners)
+        assertEquals(setOf(admin.id), stored.administrators)
+        assertEquals(2, electionsDataSource.getElectionsForUser(admin.id).getOrThrow().single().numWinners)
+        assertEquals(setOf(admin.id), electionsDataSource.getElectionsForUser(admin.id).getOrThrow().single().administrators)
+
+        electionsDataSource.closeElection(electionId)
+        // A different number in the request is ignored once the election has its own.
+        val result = countVotes(electionId, numWinners = 1).getOrThrow()
+        assertEquals(2, result.voteCountingResponse!!.winners.size)
+        tearDownElection(electionsDataSource, electionId, admin.id)
+    }
+
+    @Test
+    fun `Adding missing columns again is harmless`() {
+        addMissingColumns(dataSource.asJdbcDriver())
     }
 
     @Test

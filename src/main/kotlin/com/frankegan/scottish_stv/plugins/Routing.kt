@@ -29,39 +29,26 @@ fun Application.configureRouting(
             call.respondText("Hello, 🌎!")
         }
         get("$routePrefix/elections/{electionId}") {
-            runCatching {
-                ElectionId(UUID.fromString(call.parameters["electionId"]))
-            }.flatMap { electionId ->
-                electionsDataSource.getElectionById(electionId)
-            }.fold(
-                onSuccess = { election ->
-                    call.response.header("Cache-Control", "public, max-age=604800")
-                    call.respond(election)
-                },
-                onFailure = {
-                    call.respond(HttpStatusCode.NoContent)
-                }
-            )
+            val electionId = parseElectionId(call.parameters["electionId"])
+            val election = electionsDataSource.getElectionOrNotFound(electionId)
+            // An election changes while it's open (status, voters), and Firebase Hosting's CDN would
+            // keep serving a publicly cached copy after it closes, so never cache it.
+            call.response.header(HttpHeaders.CacheControl, "no-store")
+            call.respond(election)
         }
         get("$routePrefix/elections/results") {
-            val numWinners = call.request.queryParameters["numWinners"]?.toIntOrNull()?.takeIf { it >= 1 }
-                ?: return@get call.respond(HttpStatusCode.BadRequest)
-            val electionId = ElectionId(call.request.queryParameters["electionId"]) ?: return@get call.respond(
-                HttpStatusCode.BadRequest
-            )
+            val requestedNumWinners = call.request.queryParameters["numWinners"]?.let {
+                it.toIntOrNull() ?: throw InvalidRequest("numWinners must be a number.")
+            }
+            val electionId = parseElectionId(call.request.queryParameters["electionId"])
 
-            countVotes(electionId, numWinners).fold(
-                onSuccess = { winnersResponse ->
-                    if (!winnersResponse.election.isOpen) {
-                        call.response.header("Cache-Control", "public, max-age=604800")
-                    }
-                    call.respond(winnersResponse)
-                },
-                onFailure = {
-                    application.log.error(it)
-                    call.respond(HttpStatusCode.InternalServerError)
-                }
+            val winnersResponse = countVotes(electionId, requestedNumWinners).getOrThrow()
+            // A closed election's results never change, so they can be cached; an open one's can't.
+            call.response.header(
+                HttpHeaders.CacheControl,
+                if (winnersResponse.election.isOpen) "no-store" else "public, max-age=604800",
             )
+            call.respond(winnersResponse)
         }
         authenticate(FIREBASE_AUTH) {
             get("$routePrefix/users/authenticated") {
@@ -116,35 +103,23 @@ fun Application.configureRouting(
                 val createElectionRequest: CreateElectionRequest = try {
                     call.receive()
                 } catch (e: ContentTransformationException) {
-                    return@post call.respond(HttpStatusCode.BadRequest)
+                    throw InvalidRequest("The election couldn't be read.")
                 }
-                val electionId = ElectionId()
-                val newElection = Election(
-                    id = electionId,
-                    name = createElectionRequest.name,
-                    candidates = createElectionRequest.candidates.map { candidateName ->
-                        ElectionCandidate(
-                            electionId = electionId,
-                            name = candidateName,
-                        )
-                    }.toSet(),
-                    administrators = setOf(user.id),
-                )
+                val newElection = newElection(createElectionRequest, administrator = user.id)
                 electionsDataSource.saveElection(newElection)
                 call.respond(HttpStatusCode.Created, newElection)
             }
             post("$routePrefix/elections/vote") {
                 val firebaseUser: FirebaseUser =
                     call.principal() ?: return@post call.respond(HttpStatusCode.Unauthorized)
-                val user = electionsDataSource.getUser(firebaseUser.id).getOrThrow()
-                val electionId = call.request.queryParameters["electionId"]
-                    ?.let { ElectionId(UUID.fromString(it)) }
-                    ?: return@post call.respond(HttpStatusCode.BadRequest)
+                val user = electionsDataSource.getUser(firebaseUser.id).getOrNull()
+                    ?: return@post call.respond(HttpStatusCode.Unauthorized)
+                val electionId = parseElectionId(call.request.queryParameters["electionId"])
 
                 val voteRequests: List<RankedVoteRequest> = try {
                     call.receive()
                 } catch (e: ContentTransformationException) {
-                    return@post call.respond(HttpStatusCode.BadRequest)
+                    throw InvalidBallot("The ballot couldn't be read.")
                 }
                 val ballot = Ballot(
                     rankings = voteRequests.map { vote ->
@@ -154,49 +129,66 @@ fun Application.configureRouting(
                         )
                     }
                 )
-                saveBallot(electionId, user.id, ballot).fold(
-                    onSuccess = { call.respond(it) },
-                    onFailure = { call.respond(HttpStatusCode.InternalServerError) }
-                )
+                call.respond(saveBallot(electionId, user.id, ballot).getOrThrow())
             }
             post("$routePrefix/elections/close") {
                 val firebaseUser: FirebaseUser = call.principal() ?: return@post call.respond(
                     HttpStatusCode.Unauthorized
                 )
-                val user = electionsDataSource.getUser(firebaseUser.id).getOrThrow()
-                val electionId = call.request.queryParameters["electionId"]
-                    ?.let { ElectionId(UUID.fromString(it)) }
-                    ?: return@post call.respond(HttpStatusCode.BadRequest)
-                val numWinners = call.request.queryParameters["numWinners"]?.toIntOrNull()?.takeIf { it >= 1 }
+                val user = electionsDataSource.getUser(firebaseUser.id).getOrNull()
+                    ?: return@post call.respond(HttpStatusCode.Unauthorized)
+                val electionId = parseElectionId(call.request.queryParameters["electionId"])
+                val requestedNumWinners = call.request.queryParameters["numWinners"]?.toIntOrNull()
 
-                electionsDataSource.getElectionsForUser(user.id).mapCatching { elections ->
-                    elections.first { it.id == electionId }
-                }.mapCatching { election ->
-                    if (election.isOpen) {
-                        electionsDataSource.closeElection(election.id)
-                    }
-                    // Draw the tie-break lot as the election closes, before anyone sees a count.
-                    electionsDataSource.getOrStoreTieBreakSeed(election.id, ::drawTieBreakSeed).getOrThrow()
-                }.fold(
-                    onSuccess = {
-                        if (numWinners != null) {
-                            countVotes(electionId, numWinners).fold(
-                                onSuccess = { winners -> call.respond(winners) },
-                                onFailure = {
-                                    application.log.error(it)
-                                    call.respond(HttpStatusCode.Forbidden)
-                                }
-                            )
-                        } else {
-                            call.respond(HttpStatusCode.OK)
-                        }
-                    },
-                    onFailure = {
-                        application.log.error(it)
-                        call.respond(HttpStatusCode.InternalServerError)
-                    },
-                )
+                val election = electionsDataSource.getElectionOrNotFound(electionId)
+                if (user.id !in election.administrators) throw NotAdministrator()
+                if (election.isOpen) {
+                    electionsDataSource.closeElection(election.id)
+                }
+                // Draw the tie-break lot as the election closes, before anyone sees a count.
+                electionsDataSource.getOrStoreTieBreakSeed(election.id, ::drawTieBreakSeed).getOrThrow()
+
+                if (election.numWinners != null || requestedNumWinners != null) {
+                    call.respond(countVotes(electionId, requestedNumWinners).getOrThrow())
+                } else {
+                    call.respond(HttpStatusCode.OK)
+                }
             }
         }
     }
+}
+
+/** Parses an election id from a request, failing with a 400 instead of a 500 when it's malformed. */
+private fun parseElectionId(raw: String?): ElectionId {
+    if (raw == null) throw InvalidRequest("electionId is required.")
+    return runCatching { ElectionId(UUID.fromString(raw)) }.getOrElse {
+        throw InvalidRequest("electionId isn't a valid election id.")
+    }
+}
+
+/**
+ * Builds a new election from a request, checking that it has a name, at least one candidate, and
+ * between one seat and as many seats as there are candidates.
+ */
+internal fun newElection(request: CreateElectionRequest, administrator: UserId): Election {
+    val name = request.name.trim()
+    if (name.isEmpty()) throw InvalidElection("An election needs a name.")
+    val candidateNames = request.candidates.map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+    if (candidateNames.isEmpty()) throw InvalidElection("An election needs at least one candidate.")
+    if (request.numWinners !in 1..candidateNames.size) {
+        throw InvalidElection("The number of seats must be between 1 and the number of candidates.")
+    }
+    val electionId = ElectionId()
+    return Election(
+        id = electionId,
+        name = name,
+        candidates = candidateNames.map { candidateName ->
+            ElectionCandidate(
+                electionId = electionId,
+                name = candidateName,
+            )
+        }.toSet(),
+        administrators = setOf(administrator),
+        numWinners = request.numWinners,
+    )
 }

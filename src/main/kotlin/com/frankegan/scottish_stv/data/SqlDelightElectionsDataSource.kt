@@ -1,6 +1,9 @@
 package com.frankegan.scottish_stv.data
 
 import app.cash.sqldelight.ExecutableQuery
+import com.frankegan.scottish_stv.domain.AlreadyVoted
+import com.frankegan.scottish_stv.domain.ElectionClosed
+import com.frankegan.scottish_stv.domain.ElectionNotFound
 import com.frankegan.scottish_stv.model.Ballot
 import com.frankegan.scottish_stv.model.BallotId
 import com.frankegan.scottish_stv.model.BallotRanking
@@ -59,7 +62,8 @@ class SqlDelightElectionsDataSource(private val database: Database) : ElectionsD
                     isOpen = row.electionIsOpen,
                     name = row.electionName,
                     createdAt = row.createdAt.toInstant(),
-                    administrators = setOf(UserId(row.administratorId)),
+                    numWinners = row.numWinners,
+                    administrators = setOf(UserId(row.administratorUserId)),
                     voters = row.voterUserId?.let { setOf(UserId(it)) }.orEmpty(),
                     candidates = setOf(
                         ElectionCandidate(
@@ -83,6 +87,7 @@ class SqlDelightElectionsDataSource(private val database: Database) : ElectionsD
                     isOpen = row.electionIsOpen,
                     name = row.electionName,
                     createdAt = row.createdAt.toInstant(),
+                    numWinners = row.numWinners,
                     administrators = setOf(UserId(row.administratorUserId)),
                     voters = row.voterUserId?.let { setOf(UserId(it)) }.orEmpty(),
                     candidates = setOf(
@@ -116,6 +121,7 @@ class SqlDelightElectionsDataSource(private val database: Database) : ElectionsD
                     id = election.id.id,
                     name = election.name,
                     isOpen = election.isOpen,
+                    numWinners = election.numWinners,
                 )
 
                 for (candidate in election.candidates) {
@@ -199,14 +205,23 @@ class SqlDelightElectionsDataSource(private val database: Database) : ElectionsD
         ballot: Ballot,
     ): Result<Unit> {
         return runQuery {
-            database.transactionWithResult {
-                val electionIsClosed = !database.electionsQueries.isElectionOpen(electionId.id).executeAsOneOrThrow()
-                if (electionIsClosed) {
-                    error("You cannot vote in a closed election.")
+            database.transaction {
+                val isOpen = database.electionsQueries.isElectionOpen(electionId.id).executeAsOneOrNull()
+                    ?: throw ElectionNotFound()
+                if (!isOpen) throw ElectionClosed()
+                // Record the voter first: a second ballot from the same person fails here on the
+                // unique (userId, electionId) key, and the transaction rolls back.
+                try {
+                    database.votersQueries.insertVoter(
+                        id = UUID.randomUUID(),
+                        userId = voterId.id,
+                        electionId = electionId.id,
+                    )
+                } catch (e: Exception) {
+                    if (e.isUniqueViolation()) throw AlreadyVoted()
+                    throw e
                 }
-                //Insert ballot
                 database.ballotsQueries.insertBallot(id = ballot.id.id, electionId = electionId.id)
-                //Insert candidate ranking for ballot
                 for (ranking in ballot.rankings) {
                     database.ballotRankingsQueries.insertBallotRanking(
                         id = UUID.randomUUID(),
@@ -215,12 +230,6 @@ class SqlDelightElectionsDataSource(private val database: Database) : ElectionsD
                         ranking = ranking.rank,
                     )
                 }
-
-                database.votersQueries.insertVoter(
-                    id = UUID.randomUUID(),
-                    userId = voterId.id,
-                    electionId = electionId.id,
-                )
             }
         }
     }

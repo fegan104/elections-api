@@ -39,8 +39,8 @@ fun Application.connectToPostgres(): Database {
  * Runs the schema from the `.sq` files. Every statement is `IF NOT EXISTS`, so existing tables and
  * their data are left alone and only new ones are added.
  *
- * Only additive changes work this way: a new column on an existing table needs its own
- * `ALTER TABLE ... ADD COLUMN IF NOT EXISTS` statement in a `.sq` file.
+ * Only additive changes work this way. `CREATE TABLE IF NOT EXISTS` skips a table that already
+ * exists, so a column added to one goes in the `.sq` file *and* in [ADDED_COLUMNS].
  *
  * Two instances starting at once can collide in Postgres even with IF NOT EXISTS, so retry a few
  * times; by then the other instance has created the tables. If it still fails, startup fails, and
@@ -50,6 +50,7 @@ private fun Application.createMissingTables(driver: SqlDriver, attempts: Int = 3
     repeat(attempts) { attempt ->
         try {
             Database.Schema.create(driver)
+            addMissingColumns(driver)
             log.info("Database schema is up to date")
             return
         } catch (e: Exception) {
@@ -57,5 +58,21 @@ private fun Application.createMissingTables(driver: SqlDriver, attempts: Int = 3
             log.warn("Creating missing tables failed (attempt ${attempt + 1} of $attempts), retrying", e)
             Thread.sleep(1_000L * (attempt + 1))
         }
+    }
+}
+/**
+ * Columns added to tables after they were first created. SQLDelight doesn't allow `ALTER TABLE` in
+ * `.sq` files, and `CREATE TABLE IF NOT EXISTS` won't add a column to an existing table, so each new
+ * column is in its table's `.sq` file (for new databases) and here (for existing ones).
+ * Every statement must be safe to run on every startup.
+ */
+internal val ADDED_COLUMNS = listOf(
+    "ALTER TABLE Elections ADD COLUMN IF NOT EXISTS numWinners integer",
+)
+
+/** Adds any column in [ADDED_COLUMNS] that an existing database doesn't have yet. */
+internal fun addMissingColumns(driver: SqlDriver) {
+    for (statement in ADDED_COLUMNS) {
+        driver.execute(identifier = null, sql = statement, parameters = 0)
     }
 }
