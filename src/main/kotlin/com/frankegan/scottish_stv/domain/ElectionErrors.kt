@@ -19,3 +19,8 @@ class AlreadyVoted : ElectionError("already_voted", "You've already voted in thi
 class InvalidBallot(message: String) : ElectionError("invalid_ballot", message)
 
 class InvalidElection(message: String) : ElectionError("invalid_election", message)
+
+class ElectionHasVotes : ElectionError(
+    "election_has_votes",
+    "People have already voted, so the name, candidates and seats can't change. You can still change when it closes.",
+)

@@ -73,6 +73,10 @@ internal val ADDED_COLUMNS = listOf(
     "UPDATE Elections SET numWinners = 1 WHERE numWinners IS NULL",
     "ALTER TABLE Elections ALTER COLUMN numWinners SET DEFAULT 1",
     "ALTER TABLE Elections ALTER COLUMN numWinners SET NOT NULL",
+    // Scheduled close: when an election closes itself. Null for elections closed by hand.
+    "ALTER TABLE Elections ADD COLUMN IF NOT EXISTS closesAt TIMESTAMPTZ",
+    // A short blurb or link for each candidate.
+    "ALTER TABLE Candidates ADD COLUMN IF NOT EXISTS description varchar",
 )
 
 /** Adds any column in [ADDED_COLUMNS] that an existing database doesn't have yet. */

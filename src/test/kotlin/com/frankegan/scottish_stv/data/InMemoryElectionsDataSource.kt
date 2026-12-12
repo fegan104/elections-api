@@ -72,8 +72,35 @@ class InMemoryElectionsDataSource : ElectionsDataSource {
     override suspend fun saveElectionResult(electionId: ElectionId, numWinners: Int, result: VoteCountingResponse) =
         runCatching { storedResults.getOrPut(electionId to numWinners) { result } }
 
-    override suspend fun closeElection(electionId: ElectionId) {
-        elections[electionId] = elections.getValue(electionId).copy(isOpen = false)
+    override suspend fun closeElection(electionId: ElectionId): Boolean {
+        val election = elections.getValue(electionId)
+        elections[electionId] = election.copy(isOpen = false)
+        return election.isOpen
+    }
+
+    override suspend fun getElectionsDueToClose(now: java.time.Instant): Result<List<ElectionId>> =
+        Result.success(elections.values.filter { it.isDueToClose(now) }.map { it.id })
+
+    override suspend fun updateElection(
+        electionId: ElectionId,
+        name: String,
+        numWinners: Int,
+        closesAt: java.time.Instant?,
+        candidates: List<ElectionCandidate>,
+        detailsChanged: Boolean,
+    ): Result<Unit> = runCatching {
+        val election = elections.getValue(electionId)
+        if (!election.isOpen || election.isDueToClose()) throw com.frankegan.scottish_stv.domain.ElectionClosed()
+        if (detailsChanged && ballotsByElection[electionId].orEmpty().isNotEmpty()) {
+            throw com.frankegan.scottish_stv.domain.ElectionHasVotes()
+        }
+        elections[electionId] = election.copy(
+            name = name,
+            numWinners = numWinners,
+            closesAt = closesAt,
+            candidates = if (detailsChanged) candidates.toSet() else election.candidates,
+        )
+        if (detailsChanged) candidatesByElection[electionId] = candidates
     }
 
     override suspend fun getElectionsForUser(userId: UserId): Result<List<Election>> =
@@ -94,7 +121,12 @@ class InMemoryElectionsDataSource : ElectionsDataSource {
     override suspend fun deleteUser(userId: UserId) = TODO()
     override suspend fun deleteElection(electionId: ElectionId) = TODO()
     override suspend fun saveRankVoteBallot(electionId: ElectionId, voterId: UserId, ballot: Ballot): Result<Unit> =
-        runCatching { addBallots(electionId, listOf(ballot)) }
+        runCatching {
+            val election = elections.getValue(electionId)
+            if (!election.isOpen || election.isDueToClose()) throw com.frankegan.scottish_stv.domain.ElectionClosed()
+            addBallots(electionId, listOf(ballot))
+            elections[electionId] = election.copy(voters = election.voters + voterId)
+        }
 
     companion object {
         /** A ballot with explicit (candidate, rank) pairs, for building malformed ballots. */

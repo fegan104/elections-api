@@ -5,7 +5,10 @@ CREATE TABLE IF NOT EXISTS Elections (
   createdAt TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
   -- The number of seats, chosen when the election is created. Elections from before seats were
   -- saved have 1. Existing databases get this column from ADDED_COLUMNS in plugins/Database.kt.
-  numWinners integer NOT NULL DEFAULT 1
+  numWinners integer NOT NULL DEFAULT 1,
+  -- When the election closes itself, or NULL to close only by hand. Existing databases get this
+  -- column from ADDED_COLUMNS in plugins/Database.kt.
+  closesAt TIMESTAMPTZ
 );
 
 getElectionById:
@@ -15,11 +18,13 @@ SELECT
     Elections.isOpen AS electionIsOpen,
     Elections.createdAt AS createdAt,
     Elections.numWinners AS numWinners,
+    Elections.closesAt AS closesAt,
     Administrators.userId AS administratorUserId,
     Voters.userId AS voterUserId,
     Candidates.id AS candidateId,
     Candidates.electionId AS candidateElectionId,
-    Candidates.name AS candidateName
+    Candidates.name AS candidateName,
+    Candidates.description AS candidateDescription
 FROM Elections
   JOIN Administrators ON Administrators.electionId = Elections.id
   JOIN Candidates ON Candidates.electionId = Elections.id
@@ -33,11 +38,13 @@ SELECT
     Elections.isOpen AS electionIsOpen,
     Elections.createdAt AS createdAt,
     Elections.numWinners AS numWinners,
+    Elections.closesAt AS closesAt,
     Administrators.userId AS administratorUserId,
     Voters.userId AS voterUserId,
     Candidates.id AS candidateId,
     Candidates.electionId AS candidateElectionId,
-    Candidates.name AS candidateName
+    Candidates.name AS candidateName,
+    Candidates.description AS candidateDescription
 FROM Administrators
   JOIN Elections ON Elections.id = Administrators.electionId
   JOIN Candidates ON Candidates.electionId = Administrators.electionId
@@ -46,15 +53,22 @@ WHERE Administrators.userId = :userId
 ORDER BY Elections.isOpen DESC, Elections.createdAt DESC;
 
 insertElection:
-INSERT INTO Elections (id, name, isOpen, numWinners) VALUES (?, ?, ?, ?);
+INSERT INTO Elections (id, name, isOpen, numWinners, closesAt) VALUES (?, ?, ?, ?, ?);
 
+-- Only flips an open election, so of two callers closing at once exactly one sees a row changed.
 closeElection:
-UPDATE Elections SET isOpen = FALSE WHERE id = :electionId;
+UPDATE Elections SET isOpen = FALSE WHERE id = :electionId AND isOpen = TRUE;
+
+updateElection:
+UPDATE Elections SET name = :name, numWinners = :numWinners, closesAt = :closesAt WHERE id = :electionId;
+
+getElectionsDueToClose:
+SELECT id FROM Elections WHERE isOpen = TRUE AND closesAt IS NOT NULL AND closesAt <= :now;
 
 deleteElection:
 DELETE FROM Elections WHERE id = :electionId;
 
 isElectionOpen:
-SELECT isOpen
+SELECT isOpen, closesAt
 FROM Elections
 WHERE id = :electionId;

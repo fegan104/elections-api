@@ -1,13 +1,21 @@
 CREATE TABLE IF NOT EXISTS Candidates (
   id uuid NOT NULL PRIMARY KEY,
   name varchar NOT NULL,
-  electionId uuid NOT NULL REFERENCES Elections (id) ON DELETE CASCADE
+  electionId uuid NOT NULL REFERENCES Elections (id) ON DELETE CASCADE,
+  -- A short blurb or link shown to voters. Existing databases get this column from ADDED_COLUMNS.
+  description varchar
 );
 
 CREATE INDEX IF NOT EXISTS idx_candidates_electionId ON Candidates(electionId);
 
 getElectionCandidates:
-SELECT id, electionId, name FROM Candidates WHERE electionId = :electionId;
+SELECT id, electionId, name, description FROM Candidates WHERE electionId = :electionId;
 
 insertCandiddates:
-INSERT INTO Candidates (id, name, electionId) VALUES (?, ?, ?);
+INSERT INTO Candidates (id, name, electionId, description) VALUES (?, ?, ?, ?);
+
+updateCandidate:
+UPDATE Candidates SET name = :name, description = :description WHERE id = :id AND electionId = :electionId;
+
+deleteCandidate:
+DELETE FROM Candidates WHERE id = :id AND electionId = :electionId;

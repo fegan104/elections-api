@@ -12,7 +12,7 @@ fun ElectionError.httpStatus(): HttpStatusCode = when (this) {
     is InvalidRequest, is InvalidBallot, is InvalidElection -> HttpStatusCode.BadRequest
     is ElectionNotFound -> HttpStatusCode.NotFound
     is NotAdministrator -> HttpStatusCode.Forbidden
-    is ElectionClosed, is AlreadyVoted -> HttpStatusCode.Conflict
+    is ElectionClosed, is AlreadyVoted, is ElectionHasVotes -> HttpStatusCode.Conflict
 }
 
 /**

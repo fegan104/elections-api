@@ -13,14 +13,17 @@ import com.frankegan.scottish_stv.model.UserId
  * Fails with [ElectionNotFound], [ElectionClosed], [AlreadyVoted] or [InvalidBallot] when the
  * ballot can't be accepted, so the API can tell the voter why.
  */
-class SaveBallotUseCase(private val electionsDataSource: ElectionsDataSource) {
+class SaveBallotUseCase(
+    private val electionsDataSource: ElectionsDataSource,
+    private val closeElection: CloseElection = CloseElection(electionsDataSource),
+) {
 
     suspend operator fun invoke(
         electionId: ElectionId,
         userId: UserId,
         ballot: Ballot,
     ): Result<Ballot> = runCatching {
-        val election = electionsDataSource.getElectionOrNotFound(electionId)
+        val election = closeElection.closeIfDue(electionsDataSource.getElectionOrNotFound(electionId))
         if (!election.isOpen) throw ElectionClosed()
         if (userId in election.voters) throw AlreadyVoted()
         validateBallot(election, ballot)

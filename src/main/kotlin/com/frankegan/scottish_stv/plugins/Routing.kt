@@ -12,16 +12,22 @@ import io.ktor.server.application.*
 import io.ktor.server.auth.*
 import io.ktor.server.request.*
 import io.ktor.util.logging.*
+import java.time.Instant
 import java.util.*
 
 fun Application.configureRouting(
     routePrefix: String,
     electionsDataSource: ElectionsDataSource,
     authDataSource: AuthenticationDataSource,
+    /** The current time. Tests replace it to move past an election's end time. */
+    clock: () -> Instant = Instant::now,
+    /** Every way an election closes goes through this one instance. */
+    closeElection: CloseElection = CloseElection(electionsDataSource, clock = clock),
     getUser: GetUser = GetUser(electionsDataSource),
-    getElections: GetElections = GetElections(electionsDataSource, getUser),
-    countVotes: CountVotesUseCase = CountVotesUseCase(electionsDataSource, authDataSource),
-    saveBallot: SaveBallotUseCase = SaveBallotUseCase(electionsDataSource)
+    getElections: GetElections = GetElections(electionsDataSource, getUser, closeElection),
+    countVotes: CountVotesUseCase = CountVotesUseCase(electionsDataSource, authDataSource, closeElection),
+    saveBallot: SaveBallotUseCase = SaveBallotUseCase(electionsDataSource, closeElection),
+    editElection: EditElection = EditElection(electionsDataSource, closeElection, clock),
 ) {
     routing {
         get("$routePrefix/") {
@@ -29,7 +35,7 @@ fun Application.configureRouting(
         }
         get("$routePrefix/elections/{electionId}") {
             val electionId = parseElectionId(call.parameters["electionId"])
-            val election = electionsDataSource.getElectionOrNotFound(electionId)
+            val election = closeElection.closeIfDue(electionsDataSource.getElectionOrNotFound(electionId))
             // An election changes while it's open (status, voters), and Firebase Hosting's CDN would
             // keep serving a publicly cached copy after it closes, so never cache it.
             call.response.header(HttpHeaders.CacheControl, "no-store")
@@ -45,6 +51,14 @@ fun Application.configureRouting(
                 if (winnersResponse.election.isOpen) "no-store" else "public, max-age=604800",
             )
             call.respond(winnersResponse)
+        }
+        // Closes every election whose end time has passed. Elections also close the moment anyone
+        // looks at them after their end time, so this is only needed for things that should happen
+        // on time with nobody looking (like "results are in" notifications): a Cloud Scheduler job
+        // can call it every minute. No sign-in needed: it only does what any read would do anyway.
+        post("$routePrefix/elections/close-due") {
+            call.response.header(HttpHeaders.CacheControl, "no-store")
+            call.respond(CloseDueResponse(closed = closeElection.closeDue()))
         }
         authenticate(FIREBASE_AUTH) {
             get("$routePrefix/users/authenticated") {
@@ -97,9 +111,22 @@ fun Application.configureRouting(
                 } catch (e: ContentTransformationException) {
                     throw InvalidRequest("The election couldn't be read.")
                 }
-                val newElection = newElection(createElectionRequest, administrator = user.id)
+                val newElection = newElection(createElectionRequest, administrator = user.id, now = clock())
                 electionsDataSource.saveElection(newElection)
                 call.respond(HttpStatusCode.Created, newElection)
+            }
+            post("$routePrefix/elections/edit") {
+                val firebaseUser: FirebaseUser =
+                    call.principal() ?: return@post call.respond(HttpStatusCode.Unauthorized)
+                val user = getUser(firebaseUser).getOrNull()
+                    ?: return@post call.respond(HttpStatusCode.Unauthorized)
+                val electionId = parseElectionId(call.request.queryParameters["electionId"])
+                val request: EditElectionRequest = try {
+                    call.receive()
+                } catch (e: ContentTransformationException) {
+                    throw InvalidRequest("The election couldn't be read.")
+                }
+                call.respond(editElection(electionId, user.id, request).getOrThrow())
             }
             post("$routePrefix/elections/vote") {
                 val firebaseUser: FirebaseUser =
@@ -133,11 +160,7 @@ fun Application.configureRouting(
 
                 val election = electionsDataSource.getElectionOrNotFound(electionId)
                 if (user.id !in election.administrators) throw NotAdministrator()
-                if (election.isOpen) {
-                    electionsDataSource.closeElection(election.id)
-                }
-                // Draw the tie-break lot as the election closes, before anyone sees a count.
-                electionsDataSource.getOrStoreTieBreakSeed(election.id, ::drawTieBreakSeed).getOrThrow()
+                closeElection(election.id)
 
                 call.respond(countVotes(electionId).getOrThrow())
             }
@@ -154,28 +177,29 @@ private fun parseElectionId(raw: String?): ElectionId {
 }
 
 /**
- * Builds a new election from a request, checking that it has a name, at least one candidate, and
- * between one seat and as many seats as there are candidates.
+ * Builds a new election from a request, checking it with [validateElectionDetails].
  */
-internal fun newElection(request: CreateElectionRequest, administrator: UserId): Election {
-    val name = request.name.trim()
-    if (name.isEmpty()) throw InvalidElection("An election needs a name.")
-    val candidateNames = request.candidates.map { it.trim() }.filter { it.isNotEmpty() }.toSet()
-    if (candidateNames.isEmpty()) throw InvalidElection("An election needs at least one candidate.")
-    if (request.numWinners !in 1..candidateNames.size) {
-        throw InvalidElection("The number of seats must be between 1 and the number of candidates.")
-    }
+internal fun newElection(request: CreateElectionRequest, administrator: UserId, now: Instant = Instant.now()): Election {
+    val details = validateElectionDetails(
+        name = request.name,
+        candidates = request.candidates,
+        numWinners = request.numWinners,
+        closesAt = request.closesAt,
+        now = now,
+    )
     val electionId = ElectionId()
     return Election(
         id = electionId,
-        name = name,
-        candidates = candidateNames.map { candidateName ->
+        name = details.name,
+        candidates = details.candidates.map { candidate ->
             ElectionCandidate(
                 electionId = electionId,
-                name = candidateName,
+                name = candidate.name,
+                description = candidate.description,
             )
         }.toSet(),
         administrators = setOf(administrator),
-        numWinners = request.numWinners,
+        numWinners = details.numWinners,
+        closesAt = details.closesAt,
     )
 }

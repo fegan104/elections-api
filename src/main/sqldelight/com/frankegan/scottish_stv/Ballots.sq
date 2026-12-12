@@ -16,3 +16,6 @@ WHERE Ballots.electionId = :electionId;
 
 insertBallot:
 INSERT INTO Ballots (id, electionId) VALUES (?, ?);
+
+countElectionBallots:
+SELECT count(*) FROM Ballots WHERE electionId = :electionId;

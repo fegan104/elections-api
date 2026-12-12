@@ -3,6 +3,7 @@ package com.frankegan.scottish_stv.data
 import app.cash.sqldelight.ExecutableQuery
 import com.frankegan.scottish_stv.domain.AlreadyVoted
 import com.frankegan.scottish_stv.domain.ElectionClosed
+import com.frankegan.scottish_stv.domain.ElectionHasVotes
 import com.frankegan.scottish_stv.domain.ElectionNotFound
 import com.frankegan.scottish_stv.model.Ballot
 import com.frankegan.scottish_stv.model.BallotId
@@ -25,6 +26,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import java.sql.SQLException
+import java.time.Instant
+import java.time.OffsetDateTime
+import java.time.ZoneOffset
 import java.util.UUID
 import kotlin.coroutines.CoroutineContext
 
@@ -63,6 +67,7 @@ class SqlDelightElectionsDataSource(private val database: Database) : ElectionsD
                     name = row.electionName,
                     createdAt = row.createdAt.toInstant(),
                     numWinners = row.numWinners,
+                    closesAt = row.closesAt?.toInstant(),
                     administrators = setOf(UserId(row.administratorUserId)),
                     voters = row.voterUserId?.let { setOf(UserId(it)) }.orEmpty(),
                     candidates = setOf(
@@ -70,6 +75,7 @@ class SqlDelightElectionsDataSource(private val database: Database) : ElectionsD
                             id = CandidateId(row.candidateId),
                             name = row.candidateName,
                             electionId = ElectionId(row.electionId),
+                            description = row.candidateDescription,
                         )
                     ),
                 )
@@ -88,6 +94,7 @@ class SqlDelightElectionsDataSource(private val database: Database) : ElectionsD
                     name = row.electionName,
                     createdAt = row.createdAt.toInstant(),
                     numWinners = row.numWinners,
+                    closesAt = row.closesAt?.toInstant(),
                     administrators = setOf(UserId(row.administratorUserId)),
                     voters = row.voterUserId?.let { setOf(UserId(it)) }.orEmpty(),
                     candidates = setOf(
@@ -95,6 +102,7 @@ class SqlDelightElectionsDataSource(private val database: Database) : ElectionsD
                             id = CandidateId(row.candidateId),
                             name = row.candidateName,
                             electionId = ElectionId(row.electionId),
+                            description = row.candidateDescription,
                         )
                     ),
                 )
@@ -104,11 +112,12 @@ class SqlDelightElectionsDataSource(private val database: Database) : ElectionsD
 
     override suspend fun getElectionCandidates(electionId: ElectionId): Result<List<ElectionCandidate>> {
         return runQuery {
-            database.candidatesQueries.getElectionCandidates(electionId.id) { candidateId, electionId, candidateName ->
+            database.candidatesQueries.getElectionCandidates(electionId.id) { candidateId, electionId, candidateName, description ->
                 ElectionCandidate(
                     id = CandidateId(candidateId),
                     electionId = ElectionId(electionId),
                     name = candidateName,
+                    description = description,
                 )
             }.executeAsListOrThrowIfEmpty()
         }
@@ -122,13 +131,15 @@ class SqlDelightElectionsDataSource(private val database: Database) : ElectionsD
                     name = election.name,
                     isOpen = election.isOpen,
                     numWinners = election.numWinners,
+                    closesAt = election.closesAt?.toOffsetDateTime(),
                 )
 
                 for (candidate in election.candidates) {
                     database.candidatesQueries.insertCandiddates(
                         candidate.id.id,
                         candidate.name,
-                        election.id.id
+                        election.id.id,
+                        candidate.description,
                     )
                 }
 
@@ -143,9 +154,70 @@ class SqlDelightElectionsDataSource(private val database: Database) : ElectionsD
         }
     }
 
-    override suspend fun closeElection(electionId: ElectionId) {
-        runQuery {
-            database.electionsQueries.closeElection(electionId.id)
+    override suspend fun closeElection(electionId: ElectionId): Boolean {
+        return runQuery {
+            database.electionsQueries.closeElection(electionId.id).value > 0
+        }.getOrThrow()
+    }
+
+    override suspend fun getElectionsDueToClose(now: Instant): Result<List<ElectionId>> {
+        return runQuery {
+            database.electionsQueries.getElectionsDueToClose(now.toOffsetDateTime())
+                .executeAsList()
+                .map { ElectionId(it) }
+        }
+    }
+
+    override suspend fun updateElection(
+        electionId: ElectionId,
+        name: String,
+        numWinners: Int,
+        closesAt: Instant?,
+        candidates: List<ElectionCandidate>,
+        detailsChanged: Boolean,
+    ): Result<Unit> {
+        return runQuery {
+            database.transaction {
+                val status = database.electionsQueries.isElectionOpen(electionId.id).executeAsOneOrNull()
+                    ?: throw ElectionNotFound()
+                val dueToClose = status.closesAt?.let { !it.toInstant().isAfter(Instant.now()) } ?: false
+                if (!status.isOpen || dueToClose) throw ElectionClosed()
+                if (detailsChanged &&
+                    database.ballotsQueries.countElectionBallots(electionId.id).executeAsOne() > 0
+                ) {
+                    throw ElectionHasVotes()
+                }
+                database.electionsQueries.updateElection(
+                    name = name,
+                    numWinners = numWinners,
+                    closesAt = closesAt?.toOffsetDateTime(),
+                    electionId = electionId.id,
+                )
+                if (!detailsChanged) return@transaction
+                val existingIds = database.candidatesQueries.getElectionCandidates(electionId.id)
+                    .executeAsList().map { it.id }.toSet()
+                val keptIds = candidates.map { it.id.id }.toSet()
+                for (id in existingIds - keptIds) {
+                    database.candidatesQueries.deleteCandidate(id = id, electionId = electionId.id)
+                }
+                for (candidate in candidates) {
+                    if (candidate.id.id in existingIds) {
+                        database.candidatesQueries.updateCandidate(
+                            name = candidate.name,
+                            description = candidate.description,
+                            id = candidate.id.id,
+                            electionId = electionId.id,
+                        )
+                    } else {
+                        database.candidatesQueries.insertCandiddates(
+                            candidate.id.id,
+                            candidate.name,
+                            electionId.id,
+                            candidate.description,
+                        )
+                    }
+                }
+            }
         }
     }
 
@@ -206,9 +278,11 @@ class SqlDelightElectionsDataSource(private val database: Database) : ElectionsD
     ): Result<Unit> {
         return runQuery {
             database.transaction {
-                val isOpen = database.electionsQueries.isElectionOpen(electionId.id).executeAsOneOrNull()
+                val status = database.electionsQueries.isElectionOpen(electionId.id).executeAsOneOrNull()
                     ?: throw ElectionNotFound()
-                if (!isOpen) throw ElectionClosed()
+                // Past its end time counts as closed even if nobody has marked it closed yet.
+                val dueToClose = status.closesAt?.let { !it.toInstant().isAfter(Instant.now()) } ?: false
+                if (!status.isOpen || dueToClose) throw ElectionClosed()
                 // Record the voter first: a second ballot from the same person fails here on the
                 // unique (userId, electionId) key, and the transaction rolls back.
                 try {
@@ -290,6 +364,8 @@ class SqlDelightElectionsDataSource(private val database: Database) : ElectionsD
 
 /** Stored results are read back with whatever model is current, so tolerate fields that were removed since. */
 private val storedResultJson = Json { ignoreUnknownKeys = true }
+
+private fun Instant.toOffsetDateTime(): OffsetDateTime = atOffset(ZoneOffset.UTC)
 
 /** Postgres and H2 both report a duplicate key as SQLState 23505. */
 private fun Throwable.isUniqueViolation(): Boolean =
