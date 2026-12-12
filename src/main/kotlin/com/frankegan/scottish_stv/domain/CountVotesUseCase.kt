@@ -22,6 +22,7 @@ internal fun drawTieBreakSeed(): Long = SecureRandom().nextLong(MAX_SAFE_SEED + 
 class CountVotesUseCase(
     private val electionsDataSource: ElectionsDataSource,
     private val authDataSource: AuthenticationDataSource,
+    private val closeElection: CloseElection = CloseElection(electionsDataSource),
 ) {
 
     /**
@@ -44,7 +45,7 @@ class CountVotesUseCase(
 
     private suspend fun count(electionId: ElectionId, numWinners: Int?): Result<ElectionsWinnersResponse> = runCatching {
         require(numWinners == null || numWinners >= 1) { "numWinners must be at least 1" }
-        val election = electionsDataSource.getElectionOrNotFound(electionId)
+        val election = closeElection.closeIfDue(electionsDataSource.getElectionOrNotFound(electionId))
         val seats = numWinners ?: election.numWinners
         val voters = getVoters(electionId)
         if (election.isOpen) {

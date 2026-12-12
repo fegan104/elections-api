@@ -29,3 +29,7 @@ class NotSignedIn : ElectionError("not_signed_in", "Sign in to do that.")
 class EmailNotConfigured : ElectionError("email_not_configured", "Sending email isn't set up on this server yet.")
 
 class GuestHasNoEmail : ElectionError("guest_has_no_email", "This guest link has no email address to send it to.")
+class ElectionHasVotes : ElectionError(
+    "election_has_votes",
+    "People have already voted, so the name, candidates and seats can't change. You can still change when it closes.",
+)
