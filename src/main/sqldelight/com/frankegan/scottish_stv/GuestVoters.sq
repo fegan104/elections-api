@@ -1,6 +1,6 @@
 -- People who vote without an account, through a link with a one-time code. The election's
--- administrator creates one per guest and shares it; the code can cast one ballot, which can be
--- changed with the same link while the election is open.
+-- administrator creates one per guest and shares it; each code casts one ballot. Like Voters, this
+-- records only that the guest voted, never which ballot is theirs.
 CREATE TABLE IF NOT EXISTS GuestVoters (
   id uuid NOT NULL PRIMARY KEY,
   electionId uuid NOT NULL REFERENCES Elections (id) ON DELETE CASCADE,
@@ -9,7 +9,7 @@ CREATE TABLE IF NOT EXISTS GuestVoters (
   label varchar NOT NULL,
   -- Keeps the administrator's list in the order the links were made.
   sortOrder integer NOT NULL,
-  ballotId uuid REFERENCES Ballots (id) ON DELETE SET NULL
+  hasVoted boolean NOT NULL DEFAULT FALSE
 );
 
 CREATE INDEX IF NOT EXISTS idx_guest_voters_electionId ON GuestVoters(electionId);
@@ -18,13 +18,13 @@ insertGuestVoter:
 INSERT INTO GuestVoters (id, electionId, code, label, sortOrder) VALUES (?, ?, ?, ?, ?);
 
 getGuestVoters:
-SELECT id, electionId, code, label, ballotId
+SELECT id, electionId, code, label, hasVoted
 FROM GuestVoters
 WHERE electionId = :electionId
 ORDER BY sortOrder;
 
 getGuestVoterByCode:
-SELECT id, electionId, code, label, ballotId
+SELECT id, electionId, code, label, hasVoted
 FROM GuestVoters
 WHERE electionId = :electionId AND code = :code;
 
@@ -37,19 +37,15 @@ WHERE electionId = :electionId;
 getGuestVoterIdsForElections:
 SELECT electionId, id
 FROM GuestVoters
-WHERE electionId IN :electionIds AND ballotId IS NOT NULL;
+WHERE electionId IN :electionIds AND hasVoted;
 
--- Records a guest's first ballot, unless another request got there first.
-claimGuestVoterBallot:
-UPDATE GuestVoters SET ballotId = :ballotId
-WHERE id = :id AND ballotId IS NULL;
-
--- Swaps a guest's ballot, but only if it is still the one the caller read.
-replaceGuestVoterBallot:
-UPDATE GuestVoters SET ballotId = :newBallotId
-WHERE id = :id AND ballotId = :oldBallotId;
+-- Marks a guest as having voted, unless they already have. Two ballots sent at once with the same
+-- code can't both get in: the loser updates no row and rolls back.
+markGuestVoted:
+UPDATE GuestVoters SET hasVoted = TRUE
+WHERE id = :id AND hasVoted = FALSE;
 
 -- Only a link that hasn't been used to vote can be removed, so no counted ballot loses its voter.
 deleteUnusedGuestVoter:
 DELETE FROM GuestVoters
-WHERE id = :id AND electionId = :electionId AND ballotId IS NULL;
+WHERE id = :id AND electionId = :electionId AND hasVoted = FALSE;

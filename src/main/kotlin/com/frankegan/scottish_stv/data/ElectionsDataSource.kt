@@ -1,6 +1,5 @@
 package com.frankegan.scottish_stv.data
 
-import com.frankegan.scottish_stv.domain.*
 import com.frankegan.scottish_stv.model.*
 
 /**
@@ -32,15 +31,7 @@ interface ElectionsDataSource {
 
     suspend fun deleteElection(electionId: ElectionId)
 
-    /**
-     * Saves [voterId]'s ballot, replacing the one they cast before. Fails with [ElectionClosed] once
-     * the election is closed, and with [AlreadyVoted] if their earlier ballot predates changeable
-     * ballots.
-     */
     suspend fun saveRankVoteBallot(electionId: ElectionId, voterId: UserId, ballot: Ballot): Result<Unit>
-
-    /** The ballot [voterId] cast in the election, or null if they haven't voted. */
-    suspend fun getVoterBallot(electionId: ElectionId, voterId: UserId): Result<StoredVote?>
 
     /** Creates one guest voting link per label, in order. */
     suspend fun createGuestVoters(electionId: ElectionId, labels: List<String?>): Result<List<GuestVoter>>
@@ -51,10 +42,10 @@ interface ElectionsDataSource {
     /** The guest with this code in the election, or null if there is none. */
     suspend fun getGuestVoter(electionId: ElectionId, code: String): Result<GuestVoter?>
 
-    /** The ballot a guest cast, or null if they haven't voted. */
-    suspend fun getGuestVoterBallot(guestVoter: GuestVoter): Result<StoredVote?>
-
-    /** Saves a guest's ballot, replacing the one they cast before. Fails with [ElectionClosed] once the election is closed. */
+    /**
+     * Saves a guest's one ballot. Fails with [AlreadyVoted] if their link has been used, and with
+     * [ElectionClosed] once the election is closed.
+     */
     suspend fun saveGuestBallot(electionId: ElectionId, guestVoterId: UserId, ballot: Ballot): Result<Unit>
 
     /** Removes a guest link that hasn't been used. Fails with [GuestVoterUsed] if it has, or [GuestVoterNotFound]. */
@@ -82,8 +73,3 @@ interface ElectionsDataSource {
     ): Result<VoteCountingResponse>
 }
 
-/**
- * A voter's ballot as stored. [rankings] is null for a ballot cast before ballots were linked to
- * their voter: it is counted, but can't be shown or changed.
- */
-data class StoredVote(val rankings: List<BallotRanking>?)

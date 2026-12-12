@@ -21,7 +21,7 @@ import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.assertThrows
 import kotlin.test.*
 
-/** Changing a ballot and voting through guest links, through the HTTP API against an in-memory database. */
+/** Voting through guest links, through the HTTP API against an in-memory database. */
 class VotingRoutesTest {
 
     companion object {
@@ -85,41 +85,7 @@ class VotingRoutesTest {
         candidateIds.mapIndexed { index, id -> """{"candidateId":"$id","rank":${index + 1}}""" }.joinToString(",", "[", "]")
 
     @Test
-    fun `a signed-in voter sees their ballot and can change it`() = testApplication {
-        app()
-        val (electionId, ids) = createElection("admin-1:Admin")
-
-        val before = client.get("/api/v1/elections/ballot?electionId=$electionId") { signedInAs("voter-1:Vera") }
-        assertEquals(HttpStatusCode.OK, before.status, before.bodyAsText())
-        assertEquals(false, before.json().obj.getValue("hasVoted").jsonPrimitive.boolean)
-
-        for (choice in listOf(ballot(ids.getValue("Tacos")), ballot(ids.getValue("Sushi"), ids.getValue("Pizza")))) {
-            val vote = client.post("/api/v1/elections/vote?electionId=$electionId") {
-                signedInAs("voter-1:Vera")
-                contentType(ContentType.Application.Json)
-                setBody(choice)
-            }
-            assertEquals(HttpStatusCode.OK, vote.status, vote.bodyAsText())
-        }
-
-        val after = client.get("/api/v1/elections/ballot?electionId=$electionId") { signedInAs("voter-1:Vera") }.json().obj
-        assertEquals(true, after.getValue("hasVoted").jsonPrimitive.boolean)
-        assertEquals(true, after.getValue("canChange").jsonPrimitive.boolean)
-        assertEquals(
-            listOf(ids.getValue("Sushi"), ids.getValue("Pizza")),
-            after.getValue("rankings").jsonArray.map { it.obj.getValue("candidateId").jsonPrimitive.content },
-        )
-        val election = client.get("/api/v1/elections/$electionId").json().obj
-        assertEquals(1, election.getValue("voters").jsonArray.size)
-
-        assertEquals(
-            HttpStatusCode.Unauthorized,
-            client.get("/api/v1/elections/ballot?electionId=$electionId").status,
-        )
-    }
-
-    @Test
-    fun `an administrator makes guest links and a guest votes and changes their vote without an account`() = testApplication {
+    fun `an administrator makes guest links and a guest votes once without an account`() = testApplication {
         app()
         val (electionId, ids) = createElection("admin-2:Admin")
 
@@ -140,23 +106,23 @@ class VotingRoutesTest {
         assertEquals(listOf("Ada", "Guest 2", "Guest 3"), guests.map { it.getValue("label").jsonPrimitive.content })
         val adaCode = guests[0].getValue("code").jsonPrimitive.content
 
-        val status = client.get("/api/v1/elections/guest-ballot?electionId=$electionId&code=$adaCode").json().obj
-        assertEquals("Ada", status.getValue("guestLabel").jsonPrimitive.content)
+        val status = client.get("/api/v1/elections/guest-voter?electionId=$electionId&code=$adaCode").json().obj
+        assertEquals("Ada", status.getValue("label").jsonPrimitive.content)
         assertEquals(false, status.getValue("hasVoted").jsonPrimitive.boolean)
 
-        for (choice in listOf(ballot(ids.getValue("Pizza")), ballot(ids.getValue("Tacos")))) {
-            val vote = client.post("/api/v1/elections/guest-vote?electionId=$electionId&code=$adaCode") {
-                contentType(ContentType.Application.Json)
-                setBody(choice)
-            }
-            assertEquals(HttpStatusCode.OK, vote.status, vote.bodyAsText())
+        val vote = client.post("/api/v1/elections/guest-vote?electionId=$electionId&code=$adaCode") {
+            contentType(ContentType.Application.Json)
+            setBody(ballot(ids.getValue("Pizza")))
         }
-        val voted = client.get("/api/v1/elections/guest-ballot?electionId=$electionId&code=$adaCode").json().obj
+        assertEquals(HttpStatusCode.OK, vote.status, vote.bodyAsText())
+        val again = client.post("/api/v1/elections/guest-vote?electionId=$electionId&code=$adaCode") {
+            contentType(ContentType.Application.Json)
+            setBody(ballot(ids.getValue("Tacos")))
+        }
+        assertEquals(HttpStatusCode.Conflict, again.status)
+        assertEquals("already_voted", again.json().obj.getValue("error").jsonPrimitive.content)
+        val voted = client.get("/api/v1/elections/guest-voter?electionId=$electionId&code=$adaCode").json().obj
         assertEquals(true, voted.getValue("hasVoted").jsonPrimitive.boolean)
-        assertEquals(
-            listOf(ids.getValue("Tacos")),
-            voted.getValue("rankings").jsonArray.map { it.obj.getValue("candidateId").jsonPrimitive.content },
-        )
 
         val badCode = client.post("/api/v1/elections/guest-vote?electionId=$electionId&code=nope") {
             contentType(ContentType.Application.Json)
@@ -180,13 +146,12 @@ class VotingRoutesTest {
         assertEquals(HttpStatusCode.NoContent, removeUnused.status)
 
         client.post("/api/v1/elections/close?electionId=$electionId") { signedInAs("admin-2:Admin") }
-        val closed = client.get("/api/v1/elections/guest-ballot?electionId=$electionId&code=$adaCode").json().obj
-        assertEquals(false, closed.getValue("canChange").jsonPrimitive.boolean)
-        val late = client.post("/api/v1/elections/guest-vote?electionId=$electionId&code=$adaCode") {
+        val late = client.post("/api/v1/elections/guest-vote?electionId=$electionId&code=${guests[2].getValue("code").jsonPrimitive.content}") {
             contentType(ContentType.Application.Json)
             setBody(ballot(ids.getValue("Pizza")))
         }
         assertEquals(HttpStatusCode.Conflict, late.status)
+        assertEquals("election_closed", late.json().obj.getValue("error").jsonPrimitive.content)
     }
 
     @Test

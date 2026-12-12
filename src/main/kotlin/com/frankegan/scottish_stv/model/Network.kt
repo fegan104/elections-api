@@ -123,14 +123,10 @@ data class CreateGuestVotersRequest(
     val count: Int = 0,
 )
 
-/** The ballot a voter cast in an election, so they can see and change it. */
+/** What a guest's voting link shows before they vote. */
 @Serializable
-data class VoterBallotResponse(
+data class GuestVoterResponse(
+    /** The guest's name as the administrator wrote it. */
+    val label: String,
     val hasVoted: Boolean,
-    /** False when the ballot can't be changed: the election is closed, or it was cast before changes were possible. */
-    val canChange: Boolean,
-    /** The voter's rankings, best first. Empty if they haven't voted or the ballot can't be read back. */
-    val rankings: List<RankedVoteRequest> = emptyList(),
-    /** For a guest link, the guest's name as the administrator wrote it. */
-    val guestLabel: String? = null,
 )

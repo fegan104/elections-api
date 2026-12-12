@@ -16,6 +16,3 @@ WHERE Ballots.electionId = :electionId;
 
 insertBallot:
 INSERT INTO Ballots (id, electionId) VALUES (?, ?);
-
-deleteBallot:
-DELETE FROM Ballots WHERE id = :ballotId;

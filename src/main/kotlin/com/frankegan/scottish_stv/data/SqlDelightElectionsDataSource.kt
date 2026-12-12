@@ -207,45 +207,20 @@ class SqlDelightElectionsDataSource(private val database: Database) : ElectionsD
         return runQuery {
             database.transaction {
                 requireOpen(electionId)
-                val voters = database.votersQueries
-                val existing = voters.getVoterBallot(userId = voterId.id, electionId = electionId.id).executeAsOneOrNull()
-                if (existing != null) {
-                    // Ballots from before votes could be changed aren't linked to their voter.
-                    val oldBallotId = existing.ballotId ?: throw AlreadyVoted()
-                    insertBallot(electionId, ballot)
-                    val updated = voters.replaceVoterBallot(
-                        newBallotId = ballot.id.id,
-                        userId = voterId.id,
-                        electionId = electionId.id,
-                        oldBallotId = oldBallotId,
-                    ).value
-                    if (updated != 1L) throw BallotChanged()
-                    database.ballotsQueries.deleteBallot(oldBallotId)
-                    return@transaction
-                }
-                insertBallot(electionId, ballot)
-                // A first ballot sent twice at once fails here on the unique (userId, electionId)
-                // key, and the transaction rolls back.
+                // Record the voter first: a second ballot from the same person fails here on the
+                // unique (userId, electionId) key, and the transaction rolls back.
                 try {
-                    voters.insertVoter(
+                    database.votersQueries.insertVoter(
                         id = UUID.randomUUID(),
                         userId = voterId.id,
                         electionId = electionId.id,
-                        ballotId = ballot.id.id,
                     )
                 } catch (e: Exception) {
-                    if (e.isUniqueViolation()) throw BallotChanged()
+                    if (e.isUniqueViolation()) throw AlreadyVoted()
                     throw e
                 }
+                insertBallot(electionId, ballot)
             }
-        }
-    }
-
-    override suspend fun getVoterBallot(electionId: ElectionId, voterId: UserId): Result<StoredVote?> {
-        return runQuery {
-            val row = database.votersQueries.getVoterBallot(userId = voterId.id, electionId = electionId.id)
-                .executeAsOneOrNull() ?: return@runQuery null
-            StoredVote(rankings = row.ballotId?.let(::readBallotRankings))
         }
     }
 
@@ -280,31 +255,15 @@ class SqlDelightElectionsDataSource(private val database: Database) : ElectionsD
         }
     }
 
-    override suspend fun getGuestVoterBallot(guestVoter: GuestVoter): Result<StoredVote?> {
-        return runQuery {
-            val row = database.guestVotersQueries.getGuestVoterByCode(guestVoter.electionId.id, guestVoter.code)
-                .executeAsOneOrNull()
-            row?.ballotId?.let { StoredVote(readBallotRankings(it)) }
-        }
-    }
-
     override suspend fun saveGuestBallot(electionId: ElectionId, guestVoterId: UserId, ballot: Ballot): Result<Unit> {
         return runQuery {
             database.transaction {
                 requireOpen(electionId)
-                val queries = database.guestVotersQueries
-                val guest = queries.getGuestVoters(electionId.id).executeAsList().firstOrNull { it.id == guestVoterId.id }
-                    ?: throw GuestVoterNotFound()
+                // Only one ballot per link: a used link, or a second ballot sent at the same time,
+                // updates no row, and the transaction rolls back.
+                val marked = database.guestVotersQueries.markGuestVoted(guestVoterId.id).value
+                if (marked != 1L) throw AlreadyVoted()
                 insertBallot(electionId, ballot)
-                val oldBallotId = guest.ballotId
-                val updated = if (oldBallotId == null) {
-                    queries.claimGuestVoterBallot(ballotId = ballot.id.id, id = guest.id).value
-                } else {
-                    queries.replaceGuestVoterBallot(newBallotId = ballot.id.id, id = guest.id, oldBallotId = oldBallotId).value
-                }
-                // Another ballot from the same link got in first; roll this one back.
-                if (updated != 1L) throw BallotChanged()
-                if (oldBallotId != null) database.ballotsQueries.deleteBallot(oldBallotId)
             }
         }
     }
@@ -315,7 +274,7 @@ class SqlDelightElectionsDataSource(private val database: Database) : ElectionsD
                 val queries = database.guestVotersQueries
                 val guest = queries.getGuestVoters(electionId.id).executeAsList().firstOrNull { it.id == guestVoterId.id }
                     ?: throw GuestVoterNotFound()
-                if (guest.ballotId != null) throw GuestVoterUsed()
+                if (guest.hasVoted) throw GuestVoterUsed()
                 val deleted = queries.deleteUnusedGuestVoter(id = guest.id, electionId = electionId.id).value
                 if (deleted != 1L) throw GuestVoterUsed()
             }
@@ -341,11 +300,6 @@ class SqlDelightElectionsDataSource(private val database: Database) : ElectionsD
             )
         }
     }
-
-    private fun readBallotRankings(ballotId: UUID): List<BallotRanking> =
-        database.ballotRankingsQueries.getBallotRankings(ballotId) { candidateId, ranking ->
-            BallotRanking(ballotId = BallotId(ballotId), candidateId = CandidateId(candidateId), rank = ranking)
-        }.executeAsList()
 
     /** Adds the guests who have voted to each election's voters. */
     private fun List<Election>.withGuestVoters(): List<Election> {
@@ -413,12 +367,12 @@ class SqlDelightElectionsDataSource(private val database: Database) : ElectionsD
     }
 }
 
-private fun guestVoter(id: UUID, electionId: UUID, code: String, label: String, ballotId: UUID?) = GuestVoter(
+private fun guestVoter(id: UUID, electionId: UUID, code: String, label: String, hasVoted: Boolean) = GuestVoter(
     id = UserId(id),
     electionId = ElectionId(electionId),
     code = code,
     label = label,
-    hasVoted = ballotId != null,
+    hasVoted = hasVoted,
 )
 
 /** Letters and digits that can't be mistaken for each other when read aloud or copied by hand. */

@@ -61,14 +61,13 @@ fun Application.configureRouting(
             call.respond(winnersResponse)
         }
         // Guests vote through a link with a one-time code instead of signing in.
-        get("$routePrefix/elections/guest-ballot") {
+        get("$routePrefix/elections/guest-voter") {
             val electionId = parseElectionId(call.request.queryParameters["electionId"])
             val code = call.request.queryParameters["code"] ?: throw InvalidRequest("code is required.")
-            val election = electionsDataSource.getElectionOrNotFound(electionId)
+            electionsDataSource.getElectionOrNotFound(electionId)
             val guest = electionsDataSource.getGuestVoter(electionId, code).getOrThrow() ?: throw GuestVoterNotFound()
-            val vote = electionsDataSource.getGuestVoterBallot(guest).getOrThrow()
             call.response.header(HttpHeaders.CacheControl, "no-store")
-            call.respond(voterBallotResponse(election, vote, guestLabel = guest.label))
+            call.respond(GuestVoterResponse(label = guest.label, hasVoted = guest.hasVoted))
         }
         post("$routePrefix/elections/guest-vote") {
             val electionId = parseElectionId(call.request.queryParameters["electionId"])
@@ -137,14 +136,6 @@ fun Application.configureRouting(
                     ?: return@post call.respond(HttpStatusCode.Unauthorized)
                 val electionId = parseElectionId(call.request.queryParameters["electionId"])
                 call.respond(saveBallot(electionId, user.id, receiveBallot()).getOrThrow())
-            }
-            get("$routePrefix/elections/ballot") {
-                val user = authenticatedUser()
-                val electionId = parseElectionId(call.request.queryParameters["electionId"])
-                val election = electionsDataSource.getElectionOrNotFound(electionId)
-                val vote = electionsDataSource.getVoterBallot(electionId, user.id).getOrThrow()
-                call.response.header(HttpHeaders.CacheControl, "no-store")
-                call.respond(voterBallotResponse(election, vote))
             }
             get("$routePrefix/elections/guest-voters") {
                 val electionId = administeredElectionId(authenticatedUser())
