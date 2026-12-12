@@ -2,19 +2,17 @@ package com.frankegan.scottish_stv.domain
 
 import com.frankegan.scottish_stv.data.ElectionsDataSource
 import com.frankegan.scottish_stv.data.EmptyResultSetException
-import com.frankegan.scottish_stv.model.Ballot
-import com.frankegan.scottish_stv.model.Election
-import com.frankegan.scottish_stv.model.ElectionId
-import com.frankegan.scottish_stv.model.UserId
+import com.frankegan.scottish_stv.model.*
 
 /**
- * Checks a ballot and saves it.
+ * Checks a ballot and saves it. Each voter, or guest link, casts one ballot.
  *
  * Fails with [ElectionNotFound], [ElectionClosed], [AlreadyVoted] or [InvalidBallot] when the
  * ballot can't be accepted, so the API can tell the voter why.
  */
 class SaveBallotUseCase(private val electionsDataSource: ElectionsDataSource) {
 
+    /** Saves the ballot of a signed-in voter. */
     suspend operator fun invoke(
         electionId: ElectionId,
         userId: UserId,
@@ -27,6 +25,21 @@ class SaveBallotUseCase(private val electionsDataSource: ElectionsDataSource) {
         // The data source checks open/closed and the one-ballot-per-voter rule again inside its
         // transaction, so two ballots sent at once can't both get in.
         electionsDataSource.saveRankVoteBallot(electionId, userId, ballot).getOrThrow()
+        ballot
+    }
+
+    /** Saves the ballot of a guest voting through the link with [guestCode]. */
+    suspend fun asGuest(
+        electionId: ElectionId,
+        guestCode: String,
+        ballot: Ballot,
+    ): Result<Ballot> = runCatching {
+        val election = electionsDataSource.getElectionOrNotFound(electionId)
+        val guest = electionsDataSource.getGuestVoter(electionId, guestCode).getOrThrow() ?: throw GuestVoterNotFound()
+        if (!election.isOpen) throw ElectionClosed()
+        if (guest.hasVoted) throw AlreadyVoted()
+        validateBallot(election, ballot)
+        electionsDataSource.saveGuestBallot(electionId, guest.id, ballot).getOrThrow()
         ballot
     }
 }

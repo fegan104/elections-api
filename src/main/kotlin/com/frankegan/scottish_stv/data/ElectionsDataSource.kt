@@ -33,6 +33,24 @@ interface ElectionsDataSource {
 
     suspend fun saveRankVoteBallot(electionId: ElectionId, voterId: UserId, ballot: Ballot): Result<Unit>
 
+    /** Creates one guest voting link per label, in order. */
+    suspend fun createGuestVoters(electionId: ElectionId, labels: List<String?>): Result<List<GuestVoter>>
+
+    /** The election's guest voting links, in the order they were made. */
+    suspend fun getGuestVoters(electionId: ElectionId): Result<List<GuestVoter>>
+
+    /** The guest with this code in the election, or null if there is none. */
+    suspend fun getGuestVoter(electionId: ElectionId, code: String): Result<GuestVoter?>
+
+    /**
+     * Saves a guest's one ballot. Fails with [AlreadyVoted] if their link has been used, and with
+     * [ElectionClosed] once the election is closed.
+     */
+    suspend fun saveGuestBallot(electionId: ElectionId, guestVoterId: UserId, ballot: Ballot): Result<Unit>
+
+    /** Removes a guest link that hasn't been used. Fails with [GuestVoterUsed] if it has, or [GuestVoterNotFound]. */
+    suspend fun deleteGuestVoter(electionId: ElectionId, guestVoterId: UserId): Result<Unit>
+
     suspend fun getVoters(electionId: ElectionId): Result<Map<FirebaseUserId, UserId>>
 
     /**
@@ -54,3 +72,4 @@ interface ElectionsDataSource {
         result: VoteCountingResponse,
     ): Result<VoteCountingResponse>
 }
+

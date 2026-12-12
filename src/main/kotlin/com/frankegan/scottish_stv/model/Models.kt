@@ -98,4 +98,20 @@ value class UserId(
 data class User(
     val id: UserId = UserId(),
     val name: String,
+    /** True for someone who voted through a guest link instead of an account. */
+    val isGuest: Boolean = false,
+)
+/**
+ * Someone who votes without an account, through a link carrying [code]. Their [id] is listed among
+ * an election's voters alongside account ids once they have voted.
+ */
+@Serializable
+data class GuestVoter(
+    val id: UserId = UserId(),
+    val electionId: ElectionId,
+    /** The one-time code in the guest's voting link. Only the election's administrators see it. */
+    val code: String,
+    /** How the guest appears in the list of voters. */
+    val label: String,
+    val hasVoted: Boolean = false,
 )

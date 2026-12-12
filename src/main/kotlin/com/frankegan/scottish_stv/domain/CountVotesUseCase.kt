@@ -90,12 +90,16 @@ class CountVotesUseCase(
                 }
             }
 
-        return firebaseIdsToUserIds.map { (firebaseId, userId) ->
+        val accounts = firebaseIdsToUserIds.map { (firebaseId, userId) ->
             User(
                 id = userId,
                 name = firebaseIdsToDisplayName[firebaseId].orEmpty(),
             )
         }
+        val guests = electionsDataSource.getGuestVoters(electionId).getOrElse { emptyList() }
+            .filter { it.hasVoted }
+            .map { guest -> User(id = guest.id, name = guest.label, isGuest = true) }
+        return accounts + guests
     }
 }
 

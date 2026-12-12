@@ -19,3 +19,9 @@ class AlreadyVoted : ElectionError("already_voted", "You've already voted in thi
 class InvalidBallot(message: String) : ElectionError("invalid_ballot", message)
 
 class InvalidElection(message: String) : ElectionError("invalid_election", message)
+
+class GuestVoterNotFound : ElectionError("guest_voter_not_found", "This voting link isn't valid for this election.")
+
+class GuestVoterUsed : ElectionError("guest_voter_used", "This link has already been used to vote, so it can't be removed.")
+
+class NotSignedIn : ElectionError("not_signed_in", "Sign in to do that.")
