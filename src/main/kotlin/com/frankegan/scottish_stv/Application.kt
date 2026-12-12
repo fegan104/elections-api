@@ -1,9 +1,13 @@
 package com.frankegan.scottish_stv
 
 import com.frankegan.scottish_stv.data.*
+import com.frankegan.scottish_stv.domain.CloseElection
 import com.frankegan.scottish_stv.plugins.*
+import com.frankegan.scottish_stv.push.HttpPushSender
+import com.frankegan.scottish_stv.push.ResultsNotifier
 import io.ktor.server.application.*
 import io.ktor.server.netty.*
+import kotlinx.coroutines.runBlocking
 
 fun main(args: Array<String>) = EngineMain.main(args)
 
@@ -11,9 +15,23 @@ fun Application.module() {
     val sqlDelightDatabase = connectToPostgres()
     val electionsDataSource: ElectionsDataSource = SqlDelightElectionsDataSource(sqlDelightDatabase)
     val authDataSource: AuthenticationDataSource = FirebaseAdmin
+    val pushSubscriptions: PushSubscriptionsDataSource = SqlDelightPushSubscriptionsDataSource(sqlDelightDatabase)
+    // Generated and stored on the very first startup, so there's no key to configure.
+    val vapidKeys = runBlocking { pushSubscriptions.getOrCreateVapidKeys() }
+    val pushSender = HttpPushSender(
+        keys = vapidKeys,
+        subject = environment.config.propertyOrNull("push.subject")?.getString() ?: "https://elections.frankegan.com",
+    )
     configureContentNegotiation()
     configureStatusPages()
     configureFirebaseAuth(authDataSource)
-    configureRouting(routePrefix = "/api/v1", electionsDataSource, authDataSource)
+    configureRouting(
+        routePrefix = "/api/v1",
+        electionsDataSource = electionsDataSource,
+        authDataSource = authDataSource,
+        pushSubscriptions = pushSubscriptions,
+        vapidPublicKey = vapidKeys.publicKeyBase64Url,
+        closeElection = CloseElection(electionsDataSource, ResultsNotifier(pushSubscriptions, pushSender, log)),
+    )
     configureCors()
 }

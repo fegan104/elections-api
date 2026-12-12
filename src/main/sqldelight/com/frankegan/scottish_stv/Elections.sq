@@ -49,7 +49,7 @@ insertElection:
 INSERT INTO Elections (id, name, isOpen, numWinners) VALUES (?, ?, ?, ?);
 
 closeElection:
-UPDATE Elections SET isOpen = FALSE WHERE id = :electionId;
+UPDATE Elections SET isOpen = FALSE WHERE id = :electionId AND isOpen = TRUE;
 
 deleteElection:
 DELETE FROM Elections WHERE id = :electionId;

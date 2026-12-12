@@ -17,7 +17,11 @@ interface ElectionsDataSource {
 
     suspend fun saveElection(election: Election)
 
-    suspend fun closeElection(electionId: ElectionId)
+    /**
+     * Closes the election if it's still open. Returns true only for the call that closed it, so
+     * when two close at once (an admin and a scheduled close, say) only one of them sees true.
+     */
+    suspend fun closeElection(electionId: ElectionId): Boolean
 
     suspend fun saveUser(user: User)
 

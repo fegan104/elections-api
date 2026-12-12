@@ -2,6 +2,8 @@ package com.frankegan.scottish_stv.plugins
 
 import com.frankegan.scottish_stv.data.AuthenticationDataSource
 import com.frankegan.scottish_stv.data.ElectionsDataSource
+import com.frankegan.scottish_stv.data.PushSubscriptionsDataSource
+import com.frankegan.scottish_stv.push.pushSubscriptionProblem
 import com.frankegan.scottish_stv.domain.*
 import com.frankegan.scottish_stv.model.*
 import com.google.firebase.auth.FirebaseAuth
@@ -21,7 +23,12 @@ fun Application.configureRouting(
     getUser: GetUser = GetUser(electionsDataSource),
     getElections: GetElections = GetElections(electionsDataSource, getUser),
     countVotes: CountVotesUseCase = CountVotesUseCase(electionsDataSource, authDataSource),
-    saveBallot: SaveBallotUseCase = SaveBallotUseCase(electionsDataSource)
+    saveBallot: SaveBallotUseCase = SaveBallotUseCase(electionsDataSource),
+    /** Where "results are in" subscriptions are kept. Null turns those routes off. */
+    pushSubscriptions: PushSubscriptionsDataSource? = null,
+    /** The server's VAPID public key, which browsers subscribe with. */
+    vapidPublicKey: String? = null,
+    closeElection: CloseElection = CloseElection(electionsDataSource),
 ) {
     routing {
         get("$routePrefix/") {
@@ -45,6 +52,12 @@ fun Application.configureRouting(
                 if (winnersResponse.election.isOpen) "no-store" else "public, max-age=604800",
             )
             call.respond(winnersResponse)
+        }
+        get("$routePrefix/push/public-key") {
+            val publicKey = vapidPublicKey ?: return@get call.respond(HttpStatusCode.NotFound)
+            // The key never changes once generated.
+            call.response.header(HttpHeaders.CacheControl, "public, max-age=86400")
+            call.respond(PushPublicKey(publicKey))
         }
         authenticate(FIREBASE_AUTH) {
             get("$routePrefix/users/authenticated") {
@@ -133,16 +146,51 @@ fun Application.configureRouting(
 
                 val election = electionsDataSource.getElectionOrNotFound(electionId)
                 if (user.id !in election.administrators) throw NotAdministrator()
-                if (election.isOpen) {
-                    electionsDataSource.closeElection(election.id)
-                }
-                // Draw the tie-break lot as the election closes, before anyone sees a count.
-                electionsDataSource.getOrStoreTieBreakSeed(election.id, ::drawTieBreakSeed).getOrThrow()
+                closeElection(election.id)
 
                 call.respond(countVotes(electionId).getOrThrow())
             }
+            if (pushSubscriptions != null) {
+                // Turn "results are in" notifications on or off for one election, in one browser.
+                post("$routePrefix/elections/notifications/subscribe") {
+                    val firebaseUser: FirebaseUser =
+                        call.principal() ?: return@post call.respond(HttpStatusCode.Unauthorized)
+                    val user = getUser(firebaseUser).getOrThrow()
+                    val electionId = parseElectionId(call.request.queryParameters["electionId"])
+                    val subscription: PushSubscription = try {
+                        call.receive()
+                    } catch (e: ContentTransformationException) {
+                        throw InvalidPushSubscription("The push subscription couldn't be read.")
+                    }
+                    pushSubscriptionProblem(subscription)?.let { throw InvalidPushSubscription(it) }
+                    val election = electionsDataSource.getElectionOrNotFound(electionId)
+                    if (!election.isOpen) throw ElectionClosed("This election has already closed, so its results are in.")
+                    pushSubscriptions.subscribe(electionId, user.id, subscription)
+                    call.respond(PushSubscriptionStatus(subscribed = true))
+                }
+                post("$routePrefix/elections/notifications/unsubscribe") {
+                    call.principal<FirebaseUser>() ?: return@post call.respond(HttpStatusCode.Unauthorized)
+                    val electionId = parseElectionId(call.request.queryParameters["electionId"])
+                    pushSubscriptions.unsubscribe(electionId, call.receivePushEndpoint())
+                    call.respond(PushSubscriptionStatus(subscribed = false))
+                }
+                post("$routePrefix/elections/notifications/status") {
+                    call.principal<FirebaseUser>() ?: return@post call.respond(HttpStatusCode.Unauthorized)
+                    val electionId = parseElectionId(call.request.queryParameters["electionId"])
+                    val subscribed = pushSubscriptions.isSubscribed(electionId, call.receivePushEndpoint())
+                    call.response.header(HttpHeaders.CacheControl, "no-store")
+                    call.respond(PushSubscriptionStatus(subscribed))
+                }
+            }
         }
     }
+}
+
+/** Reads a `{"endpoint": ...}` body. The endpoint goes in the body because it's a long URL. */
+private suspend fun ApplicationCall.receivePushEndpoint(): String = try {
+    receive<PushEndpoint>().endpoint
+} catch (e: ContentTransformationException) {
+    throw InvalidPushSubscription("The push subscription couldn't be read.")
 }
 
 /** Parses an election id from a request, failing with a 400 instead of a 500 when it's malformed. */

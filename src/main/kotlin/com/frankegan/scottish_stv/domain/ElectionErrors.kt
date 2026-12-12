@@ -12,10 +12,14 @@ class ElectionNotFound : ElectionError("election_not_found", "We can't find that
 
 class NotAdministrator : ElectionError("not_administrator", "Only the election's administrators can do that.")
 
-class ElectionClosed : ElectionError("election_closed", "This election is closed, so it no longer takes ballots.")
+class ElectionClosed(
+    message: String = "This election is closed, so it no longer takes ballots.",
+) : ElectionError("election_closed", message)
 
 class AlreadyVoted : ElectionError("already_voted", "You've already voted in this election.")
 
 class InvalidBallot(message: String) : ElectionError("invalid_ballot", message)
 
 class InvalidElection(message: String) : ElectionError("invalid_election", message)
+
+class InvalidPushSubscription(message: String) : ElectionError("invalid_push_subscription", message)

@@ -142,7 +142,7 @@ object MockElectionsDataSource : ElectionsDataSource {
         TODO("Not yet implemented")
     }
 
-    override suspend fun closeElection(electionId: ElectionId) = Unit
+    override suspend fun closeElection(electionId: ElectionId) = false
 
     override suspend fun getVoters(electionId: ElectionId): Result<Map<FirebaseUserId, UserId>> {
         return Result.success(emptyMap())

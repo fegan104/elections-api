@@ -143,10 +143,10 @@ class SqlDelightElectionsDataSource(private val database: Database) : ElectionsD
         }
     }
 
-    override suspend fun closeElection(electionId: ElectionId) {
-        runQuery {
-            database.electionsQueries.closeElection(electionId.id)
-        }
+    override suspend fun closeElection(electionId: ElectionId): Boolean {
+        return runQuery {
+            database.electionsQueries.closeElection(electionId.id).value > 0
+        }.getOrThrow()
     }
 
     override suspend fun saveUser(user: User) {

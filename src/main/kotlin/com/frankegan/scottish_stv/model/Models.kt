@@ -99,3 +99,19 @@ data class User(
     val id: UserId = UserId(),
     val name: String,
 )
+/** A browser's push subscription, as `PushSubscription.toJSON()` gives it. */
+@Serializable
+data class PushSubscription(val endpoint: String, val keys: Keys) {
+    @Serializable
+    data class Keys(val p256dh: String, val auth: String)
+}
+
+/** Identifies a browser's push subscription, for turning notifications off or checking them. */
+@Serializable
+data class PushEndpoint(val endpoint: String)
+
+@Serializable
+data class PushSubscriptionStatus(val subscribed: Boolean)
+
+@Serializable
+data class PushPublicKey(val publicKey: String)
