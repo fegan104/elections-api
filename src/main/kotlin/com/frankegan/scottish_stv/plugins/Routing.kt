@@ -3,6 +3,7 @@ package com.frankegan.scottish_stv.plugins
 import com.frankegan.scottish_stv.data.AuthenticationDataSource
 import com.frankegan.scottish_stv.data.ElectionsDataSource
 import com.frankegan.scottish_stv.data.PushSubscriptionsDataSource
+import com.frankegan.scottish_stv.data.SCHEDULER_SECRET_HEADER
 import com.frankegan.scottish_stv.push.pushSubscriptionProblem
 import com.frankegan.scottish_stv.domain.*
 import com.frankegan.scottish_stv.model.*
@@ -36,10 +37,13 @@ fun Application.configureRouting(
     /** The server's VAPID public key, which browsers subscribe with. */
     vapidPublicKey: String? = null,
     /**
-     * The secret the scheduler sends in the [SCHEDULER_SECRET_HEADER] header to run [runScheduledWork].
-     * Null turns that route off.
+     * The secret Cloud Tasks (or a person) sends in the [SCHEDULER_SECRET_HEADER] header to run the
+     * close routes. Null turns those routes off.
      */
     schedulerSecret: String? = null,
+    /** Schedules each election's close. Without a queue, elections close only when someone looks. */
+    scheduleClose: ScheduleElectionClose =
+        ScheduleElectionClose(electionsDataSource, queue = null, closeElection, countVotes, clock),
     runScheduledWork: RunScheduledWork = RunScheduledWork(electionsDataSource, closeElection, countVotes),
 ) {
     /** The signed-in caller's account. */
@@ -96,11 +100,20 @@ fun Application.configureRouting(
             val code = call.request.queryParameters["code"] ?: throw InvalidRequest("code is required.")
             call.respond(saveBallot.asGuest(electionId, code, receiveBallot()).getOrThrow())
         }
-        // Called by a Cloud Scheduler job: closes every election whose end time has passed (sending
-        // "results are in" notifications on time) and counts closed elections ahead of time, so
-        // nobody waits for a count. Elections still close the moment anyone looks at them after
-        // their end time, so a late or missed run only delays notifications. Only the scheduler,
-        // which knows the secret, can start it: counting is the slowest thing the API does.
+        // Called by the Cloud Tasks task scheduled for an election's end time: closes the election
+        // (sending "results are in" notifications on time) and counts it, so nobody waits for the
+        // count. Only callers with the secret: counting is the slowest thing the API does.
+        post("$routePrefix/elections/close-scheduled") {
+            val secret = schedulerSecret ?: return@post call.respond(HttpStatusCode.NotFound)
+            if (!secretsMatch(call.request.headers[SCHEDULER_SECRET_HEADER], secret)) {
+                return@post call.respond(HttpStatusCode.Unauthorized)
+            }
+            val electionId = parseElectionId(call.request.queryParameters["electionId"])
+            call.response.header(HttpHeaders.CacheControl, "no-store")
+            call.respond(scheduleClose.runTask(electionId))
+        }
+        // A catch-up sweep, for running by hand if tasks were ever lost: closes every election past
+        // its end time and counts closed elections that have no stored result. Same secret.
         post("$routePrefix/elections/close-due") {
             val secret = schedulerSecret ?: return@post call.respond(HttpStatusCode.NotFound)
             if (!secretsMatch(call.request.headers[SCHEDULER_SECRET_HEADER], secret)) {
@@ -168,6 +181,7 @@ fun Application.configureRouting(
                 }
                 val newElection = newElection(createElectionRequest, administrator = user.id, now = clock())
                 electionsDataSource.saveElection(newElection)
+                scheduleClose.schedule(newElection)
                 call.respond(HttpStatusCode.Created, newElection)
             }
             post("$routePrefix/elections/edit") {
@@ -181,7 +195,9 @@ fun Application.configureRouting(
                 } catch (e: ContentTransformationException) {
                     throw InvalidRequest("The election couldn't be read.")
                 }
-                call.respond(editElection(electionId, user.id, request).getOrThrow())
+                val edited = editElection(electionId, user.id, request).getOrThrow()
+                scheduleClose.schedule(edited)
+                call.respond(edited)
             }
             post("$routePrefix/elections/vote") {
                 val firebaseUser: FirebaseUser =
@@ -280,9 +296,6 @@ fun Application.configureRouting(
         }
     }
 }
-
-/** The header Cloud Scheduler sends the scheduler secret in. */
-const val SCHEDULER_SECRET_HEADER = "X-Scheduler-Secret"
 
 /** Compares in constant time, so response timing doesn't reveal how much of a guess was right. */
 private fun secretsMatch(given: String?, expected: String): Boolean =

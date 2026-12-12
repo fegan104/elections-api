@@ -3,6 +3,8 @@ package com.frankegan.scottish_stv
 import com.frankegan.scottish_stv.data.*
 import com.frankegan.scottish_stv.domain.EmailGuestLinks
 import com.frankegan.scottish_stv.domain.CloseElection
+import com.frankegan.scottish_stv.domain.CountVotesUseCase
+import com.frankegan.scottish_stv.domain.ScheduleElectionClose
 import com.frankegan.scottish_stv.plugins.*
 import com.frankegan.scottish_stv.push.HttpPushSender
 import com.frankegan.scottish_stv.push.ResultsNotifier
@@ -35,8 +37,18 @@ fun Application.module() {
         },
         webUrl = System.getenv("WEB_URL") ?: DEFAULT_WEB_URL,
     )
+    val closeElection = CloseElection(electionsDataSource, ResultsNotifier(pushSubscriptions, pushSender, log))
+    val countVotes = CountVotesUseCase(electionsDataSource, authDataSource, closeElection)
+    // Closing on time: each election with an end time gets a Cloud Tasks task for that time.
     val schedulerSecret = System.getenv("SCHEDULER_SECRET")?.takeIf { it.isNotBlank() }
-    if (schedulerSecret == null) log.warn("SCHEDULER_SECRET isn't set, so the scheduled close job is turned off")
+    val closeTasksQueue = System.getenv("CLOSE_TASKS_QUEUE")?.takeIf { it.isNotBlank() }
+    val apiUrl = System.getenv("API_URL")?.takeIf { it.isNotBlank() }?.trimEnd('/')
+    val queue = if (schedulerSecret != null && closeTasksQueue != null && apiUrl != null) {
+        CloudTasksCloseQueue(closeTasksQueue, "$apiUrl/api/v1/elections/close-scheduled", schedulerSecret)
+    } else {
+        log.warn("SCHEDULER_SECRET, CLOSE_TASKS_QUEUE or API_URL isn't set, so elections close only when someone opens them")
+        null
+    }
     configureRouting(
         routePrefix = "/api/v1",
         electionsDataSource = electionsDataSource,
@@ -45,7 +57,9 @@ fun Application.module() {
         vapidPublicKey = vapidKeys.publicKeyBase64Url,
         emailGuestLinks = emailGuestLinks,
         schedulerSecret = schedulerSecret,
-        closeElection = CloseElection(electionsDataSource, ResultsNotifier(pushSubscriptions, pushSender, log)),
+        closeElection = closeElection,
+        countVotes = countVotes,
+        scheduleClose = ScheduleElectionClose(electionsDataSource, queue, closeElection, countVotes),
     )
     configureCors()
 }
