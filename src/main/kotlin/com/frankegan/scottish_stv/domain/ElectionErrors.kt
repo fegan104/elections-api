@@ -12,7 +12,9 @@ class ElectionNotFound : ElectionError("election_not_found", "We can't find that
 
 class NotAdministrator : ElectionError("not_administrator", "Only the election's administrators can do that.")
 
-class ElectionClosed : ElectionError("election_closed", "This election is closed, so it no longer takes ballots.")
+class ElectionClosed(
+    message: String = "This election is closed, so it no longer takes ballots.",
+) : ElectionError("election_closed", message)
 
 class AlreadyVoted : ElectionError("already_voted", "You've already voted in this election.")
 
@@ -29,3 +31,8 @@ class NotSignedIn : ElectionError("not_signed_in", "Sign in to do that.")
 class EmailNotConfigured : ElectionError("email_not_configured", "Sending email isn't set up on this server yet.")
 
 class GuestHasNoEmail : ElectionError("guest_has_no_email", "This guest link has no email address to send it to.")
+class ElectionHasVotes : ElectionError(
+    "election_has_votes",
+    "People have already voted, so the name, candidates and seats can't change. You can still change when it closes.",
+)
+class InvalidPushSubscription(message: String) : ElectionError("invalid_push_subscription", message)

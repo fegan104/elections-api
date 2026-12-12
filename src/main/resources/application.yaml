@@ -7,4 +7,6 @@ ktor:
 postgres:
   url: "$POSTGRES_URL:jdbc:postgresql://localhost:5432/postgres"
   user: "$POSTGRES_USER:postgres"
-  password: "$POSTGRES_PASSWORD:mysupersecurepassword"
+  password: "$POSTGRES_PASSWORD:mysupersecurepassword"push:
+  # Who push services (Google, Apple, Mozilla, Microsoft) can contact about our notifications.
+  subject: "$PUSH_SUBJECT:https://elections.frankegan.com"

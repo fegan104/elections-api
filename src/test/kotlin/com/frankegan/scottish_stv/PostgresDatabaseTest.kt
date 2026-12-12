@@ -15,6 +15,8 @@ import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
+import java.time.Instant
+import java.time.temporal.ChronoUnit
 import java.util.UUID
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -303,6 +305,101 @@ class PostgresDatabaseTest {
     }
 
     @Test
+    fun `End times and candidate descriptions are saved and read back`() = runTest {
+        val electionId = ElectionId()
+        val admin = User(UserId(), "Admin")
+        electionsDataSource.saveUser(admin)
+        val closesAt = Instant.now().plusSeconds(3600).truncatedTo(ChronoUnit.MILLIS)
+        val ada = ElectionCandidate(electionId = electionId, name = "Ada", description = "Treasurer")
+        val ken = ElectionCandidate(electionId = electionId, name = "Ken")
+        electionsDataSource.saveElection(
+            Election(electionId, name = "Board", administrators = setOf(admin.id), candidates = setOf(ada, ken), closesAt = closesAt)
+        )
+        val saved = electionsDataSource.getElectionById(electionId).getOrThrow()
+        assertEquals(closesAt, saved.closesAt)
+        assertEquals(setOf(ada, ken), saved.candidates)
+        assertEquals(closesAt, electionsDataSource.getElectionsForUser(admin.id).getOrThrow().single { it.id == electionId }.closesAt)
+        assertEquals(setOf(ada, ken), electionsDataSource.getElectionCandidates(electionId).getOrThrow().toSet())
+        tearDownElection(electionsDataSource, electionId, admin.id)
+    }
+
+    @Test
+    fun `Closing reports whether this call closed it, and due elections are found`() = runTest {
+        val dueId = ElectionId()
+        val laterId = ElectionId()
+        val admin = User(UserId(), "Admin")
+        electionsDataSource.saveUser(admin)
+        val now = Instant.now()
+        for ((id, closesAt) in listOf(dueId to now.minusSeconds(60), laterId to now.plusSeconds(3600))) {
+            electionsDataSource.saveElection(
+                Election(id, name = "E", administrators = setOf(admin.id),
+                    candidates = setOf(ElectionCandidate(electionId = id, name = "A")), closesAt = closesAt)
+            )
+        }
+        assertTrue(dueId in electionsDataSource.getElectionsDueToClose(now).getOrThrow())
+        assertTrue(laterId !in electionsDataSource.getElectionsDueToClose(now).getOrThrow())
+
+        // A ballot after the end time is refused by the database too, even before anything closed it.
+        val voteResult = electionsDataSource.saveRankVoteBallot(dueId, admin.id, Ballot(rankings = emptyList()))
+        assertIs<ElectionClosed>(voteResult.exceptionOrNull())
+
+        assertTrue(electionsDataSource.closeElection(dueId))
+        assertEquals(false, electionsDataSource.closeElection(dueId))
+        assertTrue(dueId !in electionsDataSource.getElectionsDueToClose(now).getOrThrow())
+        tearDownElection(electionsDataSource, dueId, admin.id)
+        electionsDataSource.deleteElection(laterId)
+    }
+
+    @Test
+    fun `Editing updates, adds and removes candidates until the first ballot`() = runTest {
+        val electionId = ElectionId()
+        val admin = User(UserId(), "Admin")
+        electionsDataSource.saveUser(admin)
+        val ada = ElectionCandidate(electionId = electionId, name = "Ada")
+        val grase = ElectionCandidate(electionId = electionId, name = "Grase")
+        val linus = ElectionCandidate(electionId = electionId, name = "Linus")
+        electionsDataSource.saveElection(
+            Election(electionId, name = "Bord", administrators = setOf(admin.id), candidates = setOf(ada, grase, linus))
+        )
+        val grace = grase.copy(name = "Grace", description = "https://example.com")
+        val ken = ElectionCandidate(electionId = electionId, name = "Ken")
+        val closesAt = Instant.now().plusSeconds(3600).truncatedTo(ChronoUnit.MILLIS)
+        electionsDataSource.updateElection(
+            electionId, name = "Board", numWinners = 2, closesAt = closesAt,
+            candidates = listOf(ada, grace, ken), detailsChanged = true,
+        ).getOrThrow()
+        val edited = electionsDataSource.getElectionById(electionId).getOrThrow()
+        assertEquals("Board", edited.name)
+        assertEquals(2, edited.numWinners)
+        assertEquals(closesAt, edited.closesAt)
+        assertEquals(setOf(ada, grace, ken), edited.candidates)
+
+        electionsDataSource.saveRankVoteBallot(
+            electionId, admin.id, Ballot(rankings = listOf(BallotRanking(candidateId = ada.id, rank = 1)))
+        ).getOrThrow()
+        val afterVote = electionsDataSource.updateElection(
+            electionId, name = "Board 2", numWinners = 2, closesAt = closesAt,
+            candidates = listOf(ada, grace, ken), detailsChanged = true,
+        )
+        assertIs<ElectionHasVotes>(afterVote.exceptionOrNull())
+        assertEquals("Board", electionsDataSource.getElectionById(electionId).getOrThrow().name)
+        // The end time can still move.
+        electionsDataSource.updateElection(
+            electionId, name = "Board", numWinners = 2, closesAt = null,
+            candidates = listOf(ada, grace, ken), detailsChanged = false,
+        ).getOrThrow()
+        assertEquals(null, electionsDataSource.getElectionById(electionId).getOrThrow().closesAt)
+
+        electionsDataSource.closeElection(electionId)
+        val closed = electionsDataSource.updateElection(
+            electionId, name = "Board", numWinners = 2, closesAt = null,
+            candidates = listOf(ada, grace, ken), detailsChanged = false,
+        )
+        assertIs<ElectionClosed>(closed.exceptionOrNull())
+        tearDownElection(electionsDataSource, electionId, admin.id)
+    }
+
+    @Test
     fun `A second ballot from the same voter is rejected and nothing is saved`() = runTest {
         val electionId = ElectionId()
         val voter = User(UserId(), "Voter")
@@ -377,6 +474,31 @@ class PostgresDatabaseTest {
             results.voters.toSet(),
         )
         tearDownElection(electionsDataSource, electionId, admin.id)
+    }
+
+    @Test
+    fun `Closed elections without a stored result are found until they are counted`() = runTest {
+        val openId = ElectionId()
+        val closedId = ElectionId()
+        val admin = User(UserId(), "Admin")
+        electionsDataSource.saveUser(admin)
+        for (id in listOf(openId, closedId)) {
+            electionsDataSource.saveElection(
+                Election(id, name = "E", administrators = setOf(admin.id), numWinners = 2,
+                    candidates = listOf("A", "B", "C").map { ElectionCandidate(electionId = id, name = it) }.toSet())
+            )
+        }
+        electionsDataSource.closeElection(closedId)
+        val uncounted = electionsDataSource.getUncountedClosedElections(limit = 100).getOrThrow()
+        assertTrue(closedId in uncounted)
+        assertTrue(openId !in uncounted)
+
+        assertTrue(countVotes.precount(closedId).getOrThrow())
+        assertTrue(closedId !in electionsDataSource.getUncountedClosedElections(limit = 100).getOrThrow())
+        assertEquals(false, countVotes.precount(closedId).getOrThrow(), "counted only once")
+        assertEquals(2, countVotes(closedId).getOrThrow().voteCountingResponse!!.winners.size)
+        tearDownElection(electionsDataSource, closedId, admin.id)
+        electionsDataSource.deleteElection(openId)
     }
 
     @Test

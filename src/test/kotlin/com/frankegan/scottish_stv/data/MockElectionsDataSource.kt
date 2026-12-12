@@ -149,7 +149,20 @@ object MockElectionsDataSource : ElectionsDataSource {
     override suspend fun saveGuestBallot(electionId: ElectionId, guestVoterId: UserId, ballot: Ballot): Result<Unit> = TODO()
     override suspend fun deleteGuestVoter(electionId: ElectionId, guestVoterId: UserId): Result<Unit> = TODO()
 
-    override suspend fun closeElection(electionId: ElectionId) = Unit
+    override suspend fun closeElection(electionId: ElectionId) = false
+
+    override suspend fun getElectionsDueToClose(now: java.time.Instant) = Result.success(emptyList<ElectionId>())
+
+    override suspend fun getUncountedClosedElections(limit: Int) = Result.success(emptyList<ElectionId>())
+
+    override suspend fun updateElection(
+        electionId: ElectionId,
+        name: String,
+        numWinners: Int,
+        closesAt: java.time.Instant?,
+        candidates: List<ElectionCandidate>,
+        detailsChanged: Boolean,
+    ): Result<Unit> = TODO("Not yet implemented")
 
     override suspend fun getVoters(electionId: ElectionId): Result<Map<FirebaseUserId, UserId>> {
         return Result.success(emptyMap())

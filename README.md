@@ -46,6 +46,24 @@ recent earlier round where the tied candidates had different votes, and if they 
 round, by a lot drawn from a seed that is recorded when the election closes and returned with the
 results (`tieBreakSeed`), so anyone can re-run the count.
 
+## Closing elections on time
+
+When an election with an end time is created, or its end time changes, the API asks a Cloud Tasks
+queue for a one-off task at that time. The task calls `POST /api/v1/elections/close-scheduled`,
+which closes the election (sending the "results are in" notifications) and counts it, so the first
+person to open the results gets them at once. Nothing runs between closes, so the database can
+sleep. A task that arrives early because the end time moved later schedules the new time instead;
+Cloud Tasks can't schedule more than 30 days ahead, so later end times hop in 29-day steps.
+
+This needs `SCHEDULER_SECRET`, `CLOSE_TASKS_QUEUE` (`projects/P/locations/L/queues/Q`) and
+`API_URL` (the service's own URL). Without them, or if the queue can't be reached, elections still
+close the moment anyone opens them after their end time. The task sends the secret in the
+`X-Scheduler-Secret` header; without `SCHEDULER_SECRET` the routes answer 404.
+
+`POST /api/v1/elections/close-due` (same header) is a catch-up sweep to run by hand if tasks were
+ever lost: it closes every election past its end time and counts up to 20 closed elections that
+have no stored result.
+
 ## Technologies
 
 This project was built and deployed using the following technologies:

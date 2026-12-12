@@ -12,11 +12,14 @@ import io.ktor.server.response.*
 class GetElections(
     private val electionsDataSource: ElectionsDataSource,
     private val getUser: GetUser = GetUser(electionsDataSource),
+    private val closeElection: CloseElection = CloseElection(electionsDataSource),
 ) {
 
     suspend operator fun invoke(firebaseUser: FirebaseUser): Result<List<Election>> {
         return getUser(firebaseUser).flatMap { user ->
             electionsDataSource.getElectionsForUser(user.id)
+        }.map { elections ->
+            elections.map { closeElection.closeIfDue(it) }
         }
     }
 }

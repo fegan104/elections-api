@@ -33,7 +33,14 @@ data class Election(
     val createdAt: Instant = Instant.now(),
     /** Number of seats, chosen when the election is created. */
     val numWinners: Int = 1,
-)
+    /** When the election closes itself, or null if it only closes when an administrator closes it. */
+    @Serializable(with = InstantSerializer::class)
+    val closesAt: Instant? = null,
+) {
+    /** Whether the election is still marked open but its end time has passed, so it should be closed now. */
+    fun isDueToClose(now: Instant = Instant.now()): Boolean =
+        isOpen && closesAt != null && !closesAt.isAfter(now)
+}
 
 @Serializable
 @JvmInline
@@ -47,6 +54,8 @@ data class ElectionCandidate(
     val id: CandidateId = CandidateId(),
     val electionId: ElectionId,
     val name: String,
+    /** A short blurb or link shown to voters, if the administrator added one. */
+    val description: String? = null,
 )
 
 @Serializable
@@ -122,3 +131,20 @@ data class GuestVoter(
 
 /** A guest link to make: shown as [label] (or a numbered name if null), and emailed to [email] if given. */
 data class NewGuestVoter(val label: String?, val email: String? = null)
+
+/** A browser's push subscription, as `PushSubscription.toJSON()` gives it. */
+@Serializable
+data class PushSubscription(val endpoint: String, val keys: Keys) {
+    @Serializable
+    data class Keys(val p256dh: String, val auth: String)
+}
+
+/** Identifies a browser's push subscription, for turning notifications off or checking them. */
+@Serializable
+data class PushEndpoint(val endpoint: String)
+
+@Serializable
+data class PushSubscriptionStatus(val subscribed: Boolean)
+
+@Serializable
+data class PushPublicKey(val publicKey: String)

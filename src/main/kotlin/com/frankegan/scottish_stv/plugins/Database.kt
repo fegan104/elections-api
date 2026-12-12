@@ -76,6 +76,10 @@ internal val ADDED_COLUMNS = listOf(
     // Guest links can be emailed to the guest.
     "ALTER TABLE GuestVoters ADD COLUMN IF NOT EXISTS email varchar",
     "ALTER TABLE GuestVoters ADD COLUMN IF NOT EXISTS emailedAt TIMESTAMPTZ",
+    // Scheduled close: when an election closes itself. Null for elections closed by hand.
+    "ALTER TABLE Elections ADD COLUMN IF NOT EXISTS closesAt TIMESTAMPTZ",
+    // A short blurb or link for each candidate.
+    "ALTER TABLE Candidates ADD COLUMN IF NOT EXISTS description varchar",
 )
 
 /** Adds any column in [ADDED_COLUMNS] that an existing database doesn't have yet. */

@@ -34,7 +34,7 @@ class ValidationTest {
     @Test
     fun `a new election stores its seats and trims names`() {
         val admin = UserId()
-        val created = newElection(CreateElectionRequest(" Board ", setOf("A ", "B", " "), numWinners = 2), admin)
+        val created = newElection(CreateElectionRequest(" Board ", names("A ", "B", " "), numWinners = 2), admin)
         assertEquals("Board", created.name)
         assertEquals(setOf("A", "B"), created.candidates.map { it.name }.toSet())
         assertEquals(2, created.numWinners)
@@ -44,9 +44,11 @@ class ValidationTest {
     @Test
     fun `a new election needs a name, a candidate and a sensible number of seats`() {
         val admin = UserId()
-        assertFailsWith<InvalidElection> { newElection(CreateElectionRequest(" ", setOf("A")), admin) }
-        assertFailsWith<InvalidElection> { newElection(CreateElectionRequest("E", emptySet()), admin) }
-        assertFailsWith<InvalidElection> { newElection(CreateElectionRequest("E", setOf("A"), numWinners = 0), admin) }
-        assertFailsWith<InvalidElection> { newElection(CreateElectionRequest("E", setOf("A", "B"), numWinners = 3), admin) }
+        assertFailsWith<InvalidElection> { newElection(CreateElectionRequest(" ", names("A")), admin) }
+        assertFailsWith<InvalidElection> { newElection(CreateElectionRequest("E", names()), admin) }
+        assertFailsWith<InvalidElection> { newElection(CreateElectionRequest("E", names("A"), numWinners = 0), admin) }
+        assertFailsWith<InvalidElection> { newElection(CreateElectionRequest("E", names("A", "B"), numWinners = 3), admin) }
     }
+
+    private fun names(vararg names: String) = names.map { CandidateRequest(it) }
 }

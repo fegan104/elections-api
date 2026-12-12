@@ -2,9 +2,15 @@ package com.frankegan.scottish_stv
 
 import com.frankegan.scottish_stv.data.*
 import com.frankegan.scottish_stv.domain.EmailGuestLinks
+import com.frankegan.scottish_stv.domain.CloseElection
+import com.frankegan.scottish_stv.domain.CountVotesUseCase
+import com.frankegan.scottish_stv.domain.ScheduleElectionClose
 import com.frankegan.scottish_stv.plugins.*
+import com.frankegan.scottish_stv.push.HttpPushSender
+import com.frankegan.scottish_stv.push.ResultsNotifier
 import io.ktor.server.application.*
 import io.ktor.server.netty.*
+import kotlinx.coroutines.runBlocking
 
 fun main(args: Array<String>) = EngineMain.main(args)
 
@@ -12,6 +18,13 @@ fun Application.module() {
     val sqlDelightDatabase = connectToPostgres()
     val electionsDataSource: ElectionsDataSource = SqlDelightElectionsDataSource(sqlDelightDatabase)
     val authDataSource: AuthenticationDataSource = FirebaseAdmin
+    val pushSubscriptions: PushSubscriptionsDataSource = SqlDelightPushSubscriptionsDataSource(sqlDelightDatabase)
+    // Generated and stored on the very first startup, so there's no key to configure.
+    val vapidKeys = runBlocking { pushSubscriptions.getOrCreateVapidKeys() }
+    val pushSender = HttpPushSender(
+        keys = vapidKeys,
+        subject = environment.config.propertyOrNull("push.subject")?.getString() ?: "https://elections.frankegan.com",
+    )
     configureContentNegotiation()
     configureStatusPages()
     configureFirebaseAuth(authDataSource)
@@ -24,6 +37,29 @@ fun Application.module() {
         },
         webUrl = System.getenv("WEB_URL") ?: DEFAULT_WEB_URL,
     )
-    configureRouting(routePrefix = "/api/v1", electionsDataSource, authDataSource, emailGuestLinks = emailGuestLinks)
+    val closeElection = CloseElection(electionsDataSource, ResultsNotifier(pushSubscriptions, pushSender, log))
+    val countVotes = CountVotesUseCase(electionsDataSource, authDataSource, closeElection)
+    // Closing on time: each election with an end time gets a Cloud Tasks task for that time.
+    val schedulerSecret = System.getenv("SCHEDULER_SECRET")?.takeIf { it.isNotBlank() }
+    val closeTasksQueue = System.getenv("CLOSE_TASKS_QUEUE")?.takeIf { it.isNotBlank() }
+    val apiUrl = System.getenv("API_URL")?.takeIf { it.isNotBlank() }?.trimEnd('/')
+    val queue = if (schedulerSecret != null && closeTasksQueue != null && apiUrl != null) {
+        CloudTasksCloseQueue(closeTasksQueue, "$apiUrl/api/v1/elections/close-scheduled", schedulerSecret)
+    } else {
+        log.warn("SCHEDULER_SECRET, CLOSE_TASKS_QUEUE or API_URL isn't set, so elections close only when someone opens them")
+        null
+    }
+    configureRouting(
+        routePrefix = "/api/v1",
+        electionsDataSource = electionsDataSource,
+        authDataSource = authDataSource,
+        pushSubscriptions = pushSubscriptions,
+        vapidPublicKey = vapidKeys.publicKeyBase64Url,
+        emailGuestLinks = emailGuestLinks,
+        schedulerSecret = schedulerSecret,
+        closeElection = closeElection,
+        countVotes = countVotes,
+        scheduleClose = ScheduleElectionClose(electionsDataSource, queue, closeElection, countVotes),
+    )
     configureCors()
 }

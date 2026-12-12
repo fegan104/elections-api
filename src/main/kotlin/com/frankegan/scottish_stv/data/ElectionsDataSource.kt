@@ -1,6 +1,7 @@
 package com.frankegan.scottish_stv.data
 
 import com.frankegan.scottish_stv.model.*
+import java.time.Instant
 
 /**
  * Created by @author frankegan on 8/4/22.
@@ -17,7 +18,33 @@ interface ElectionsDataSource {
 
     suspend fun saveElection(election: Election)
 
-    suspend fun closeElection(electionId: ElectionId)
+    /**
+     * Marks the election closed. Returns true only if this call closed it, so when several callers
+     * race (a scheduled close and an administrator, say) exactly one of them gets true.
+     */
+    suspend fun closeElection(electionId: ElectionId): Boolean
+
+    /** Open elections whose end time is at or before [now]. */
+    suspend fun getElectionsDueToClose(now: Instant): Result<List<ElectionId>>
+
+    /**
+     * Saves an open election's new name, seats, end time and candidates in one transaction.
+     * [candidates] is the full new list: existing candidates (matched by id) are updated, missing
+     * ones deleted and unknown ids inserted.
+     *
+     * Fails with [com.frankegan.scottish_stv.domain.ElectionClosed] if the election has closed and,
+     * when [detailsChanged], with [com.frankegan.scottish_stv.domain.ElectionHasVotes] if any ballot
+     * is in. Both are checked inside the transaction, so a ballot arriving at the same moment can't
+     * slip in under changed candidates.
+     */
+    suspend fun updateElection(
+        electionId: ElectionId,
+        name: String,
+        numWinners: Int,
+        closesAt: Instant?,
+        candidates: List<ElectionCandidate>,
+        detailsChanged: Boolean,
+    ): Result<Unit>
 
     suspend fun saveUser(user: User)
 
@@ -74,5 +101,11 @@ interface ElectionsDataSource {
         numWinners: Int,
         result: VoteCountingResponse,
     ): Result<VoteCountingResponse>
+
+    /**
+     * Up to [limit] closed elections with no stored result for their own number of seats yet,
+     * oldest first.
+     */
+    suspend fun getUncountedClosedElections(limit: Int): Result<List<ElectionId>>
 }
 

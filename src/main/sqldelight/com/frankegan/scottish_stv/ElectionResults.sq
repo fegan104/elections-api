@@ -26,3 +26,15 @@ SELECT result FROM ElectionResults WHERE electionId = :electionId AND numWinners
 
 insertElectionResult:
 INSERT INTO ElectionResults (electionId, numWinners, result) VALUES (:electionId, :numWinners, :result);
+
+-- Closed elections whose result for their own number of seats hasn't been stored yet, so the
+-- scheduled job can count them before anybody asks. Oldest first.
+getUncountedClosedElections:
+SELECT Elections.id FROM Elections
+WHERE Elections.isOpen = FALSE
+  AND NOT EXISTS (
+    SELECT 1 FROM ElectionResults
+    WHERE ElectionResults.electionId = Elections.id AND ElectionResults.numWinners = Elections.numWinners
+  )
+ORDER BY Elections.createdAt
+LIMIT :limit;

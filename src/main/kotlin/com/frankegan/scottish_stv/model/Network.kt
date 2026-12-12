@@ -7,6 +7,7 @@ import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
 import kotlinx.serialization.descriptors.SerialDescriptor
 import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
+import kotlinx.serialization.json.*
 import java.time.Instant
 import java.util.*
 
@@ -14,9 +15,51 @@ import java.util.*
 @Serializable
 data class CreateElectionRequest(
     val name: String,
-    val candidates: Set<String>,
+    /** Each candidate as a name string (older clients) or a [CandidateRequest] object. */
+    val candidates: List<@Serializable(with = CandidateRequestSerializer::class) CandidateRequest>,
     /** Number of seats to fill. Older clients don't send it, so it defaults to one. */
     val numWinners: Int = 1,
+    /** When the election closes itself, in milliseconds since the epoch, or null to close it by hand. */
+    @Serializable(with = InstantSerializer::class)
+    val closesAt: Instant? = null,
+)
+
+/**
+ * The new details of an election that hasn't had any votes yet. Every field is the election's full
+ * new state, not a patch. Only [closesAt] can still change once ballots are in.
+ */
+@Serializable
+data class EditElectionRequest(
+    val name: String,
+    /** Candidates with an [CandidateRequest.id] are kept (and renamed); ones left out are removed. */
+    val candidates: List<@Serializable(with = CandidateRequestSerializer::class) CandidateRequest>,
+    val numWinners: Int,
+    @Serializable(with = InstantSerializer::class)
+    val closesAt: Instant? = null,
+)
+
+/** A candidate as sent by a client creating or editing an election. */
+@Serializable
+data class CandidateRequest(
+    val name: String,
+    val description: String? = null,
+    /** An existing candidate's id, when editing. New candidates have none. */
+    val id: CandidateId? = null,
+)
+
+/** Reads a candidate given either as a plain name string or as a [CandidateRequest] object. */
+object CandidateRequestSerializer :
+    JsonTransformingSerializer<CandidateRequest>(CandidateRequest.serializer()) {
+    override fun transformDeserialize(element: JsonElement): JsonElement =
+        if (element is JsonPrimitive && element.isString) buildJsonObject { put("name", element) } else element
+}
+
+@Serializable
+data class CloseDueResponse(
+    /** How many elections this call closed. */
+    val closed: Int,
+    /** How many closed elections this call counted and stored the results of. */
+    val counted: Int = 0,
 )
 
 /** The JSON body of every 4xx response, so clients can tell failures apart. */
