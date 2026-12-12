@@ -70,8 +70,11 @@ class ResultsNotificationTest {
         return Json.parseToJsonElement(response.bodyAsText()).jsonObject.getValue("id").jsonPrimitive.content
     }
 
-    private fun subscriptionJson(endpoint: String): String =
-        Json.encodeToString(PushSubscription.serializer(), WebPushCryptoTest.subscription(endpoint))
+    /** Exactly what Chrome's `PushSubscription.toJSON()` sends, including `expirationTime`. */
+    private fun subscriptionJson(endpoint: String): String {
+        val keys = WebPushCryptoTest.subscription(endpoint).keys
+        return """{"endpoint":"$endpoint","expirationTime":null,"keys":{"p256dh":"${keys.p256dh}","auth":"${keys.auth}"}}"""
+    }
 
     private suspend fun ApplicationTestBuilder.subscribe(electionId: String, endpoint: String, user: String = "voter:Voter") =
         client.post("/api/v1/elections/notifications/subscribe?electionId=$electionId") {
@@ -193,6 +196,34 @@ class ResultsNotificationTest {
         assertEquals(HttpStatusCode.BadRequest, response.status)
         assertEquals("invalid_push_subscription", Json.parseToJsonElement(response.bodyAsText()).jsonObject.getValue("error").jsonPrimitive.content)
         assertTrue(subscriptions.byElection.isEmpty())
+    }
+
+    @Test
+    fun `accepts the subscription exactly as Chrome on Android sends it`() = testApplication {
+        app()
+        val electionId = createElection()
+        val response = client.post("/api/v1/elections/notifications/subscribe?electionId=$electionId") {
+            signedInAs("voter:Voter")
+            contentType(ContentType.Application.Json)
+            setBody(
+                """{"endpoint":"https://fcm.googleapis.com/fcm/send/dGVzdA:APA91bH-example","expirationTime":null,""" +
+                    """"keys":{"p256dh":"BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4","auth":"BTBZMqHH6r4Tts7J_aSIgg"}}"""
+            )
+        }
+        assertEquals(HttpStatusCode.OK, response.status, response.bodyAsText())
+        assertTrue(status(electionId, "https://fcm.googleapis.com/fcm/send/dGVzdA:APA91bH-example"))
+    }
+
+    @Test
+    fun `a body that isn't a subscription is a 400, not a 500`() = testApplication {
+        app()
+        val electionId = createElection()
+        val response = client.post("/api/v1/elections/notifications/subscribe?electionId=$electionId") {
+            signedInAs("voter:Voter")
+            contentType(ContentType.Application.Json)
+            setBody("""{"endpoint":"https://fcm.googleapis.com/fcm/send/x"}""")
+        }
+        assertEquals(HttpStatusCode.BadRequest, response.status, response.bodyAsText())
     }
 
     @Test

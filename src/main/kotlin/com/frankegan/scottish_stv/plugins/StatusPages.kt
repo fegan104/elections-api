@@ -4,6 +4,7 @@ import com.frankegan.scottish_stv.domain.*
 import com.frankegan.scottish_stv.model.ApiErrorResponse
 import io.ktor.http.*
 import io.ktor.server.application.*
+import io.ktor.server.plugins.BadRequestException
 import io.ktor.server.plugins.statuspages.*
 import io.ktor.server.response.*
 
@@ -26,6 +27,12 @@ fun Application.configureStatusPages() {
         exception<ElectionError> { call, cause ->
             call.response.header(HttpHeaders.CacheControl, "no-store")
             call.respond(cause.httpStatus(), ApiErrorResponse(cause.code, cause.message.orEmpty()))
+        }
+        // A body that doesn't match what the route expects is the client's mistake, not a 500.
+        exception<BadRequestException> { call, cause ->
+            call.application.log.warn("Bad request on ${call.request.local.uri}", cause)
+            call.response.header(HttpHeaders.CacheControl, "no-store")
+            call.respond(HttpStatusCode.BadRequest, ApiErrorResponse("invalid_request", "The request couldn't be read."))
         }
         exception<Throwable> { call, cause ->
             call.application.log.error("Unhandled error on ${call.request.local.uri}", cause)
