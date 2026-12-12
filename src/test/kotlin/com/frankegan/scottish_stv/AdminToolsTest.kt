@@ -26,7 +26,8 @@ import kotlin.test.*
 /** Scheduled close, editing before the first vote, and candidate descriptions, through the API. */
 class AdminToolsTest {
 
-    private var now: Instant = Instant.parse("2026-12-12T12:00:00Z")
+    // Starts at the real time: the data source checks end times against the real clock too.
+    private var now: Instant = Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MILLIS)
     private val closed = mutableListOf<Election>()
 
     private fun ApplicationTestBuilder.app(dataSource: InMemoryElectionsDataSource) = application {
