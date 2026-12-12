@@ -73,6 +73,9 @@ internal val ADDED_COLUMNS = listOf(
     "UPDATE Elections SET numWinners = 1 WHERE numWinners IS NULL",
     "ALTER TABLE Elections ALTER COLUMN numWinners SET DEFAULT 1",
     "ALTER TABLE Elections ALTER COLUMN numWinners SET NOT NULL",
+    // Guest links can be emailed to the guest.
+    "ALTER TABLE GuestVoters ADD COLUMN IF NOT EXISTS email varchar",
+    "ALTER TABLE GuestVoters ADD COLUMN IF NOT EXISTS emailedAt TIMESTAMPTZ",
 )
 
 /** Adds any column in [ADDED_COLUMNS] that an existing database doesn't have yet. */
