@@ -153,6 +153,8 @@ object MockElectionsDataSource : ElectionsDataSource {
 
     override suspend fun getElectionsDueToClose(now: java.time.Instant) = Result.success(emptyList<ElectionId>())
 
+    override suspend fun getUncountedClosedElections(limit: Int) = Result.success(emptyList<ElectionId>())
+
     override suspend fun updateElection(
         electionId: ElectionId,
         name: String,

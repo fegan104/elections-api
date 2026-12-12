@@ -72,6 +72,14 @@ class InMemoryElectionsDataSource : ElectionsDataSource {
     override suspend fun saveElectionResult(electionId: ElectionId, numWinners: Int, result: VoteCountingResponse) =
         runCatching { storedResults.getOrPut(electionId to numWinners) { result } }
 
+    override suspend fun getUncountedClosedElections(limit: Int): Result<List<ElectionId>> =
+        Result.success(
+            elections.values
+                .filter { !it.isOpen && (it.id to it.numWinners) !in storedResults }
+                .take(limit)
+                .map { it.id }
+        )
+
     override suspend fun closeElection(electionId: ElectionId): Boolean {
         val election = elections.getValue(electionId)
         elections[electionId] = election.copy(isOpen = false)

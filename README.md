@@ -46,6 +46,16 @@ recent earlier round where the tied candidates had different votes, and if they 
 round, by a lot drawn from a seed that is recorded when the election closes and returned with the
 results (`tieBreakSeed`), so anyone can re-run the count.
 
+## Scheduled close job
+
+`POST /api/v1/elections/close-due` closes every election whose end time has passed (sending the
+"results are in" notifications) and counts closed elections that have no stored result yet, so
+nobody waits for a count when they open the results. A Cloud Scheduler job calls it every 30
+minutes. It only runs when the request carries the `X-Scheduler-Secret` header matching the
+`SCHEDULER_SECRET` environment variable; without that variable the route answers 404. Elections
+still close the moment anyone opens them after their end time, so a late run only delays
+notifications. Each run counts at most 20 elections and starts no new count after 60 seconds.
+
 ## Technologies
 
 This project was built and deployed using the following technologies:

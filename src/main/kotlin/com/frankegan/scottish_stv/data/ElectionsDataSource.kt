@@ -101,5 +101,11 @@ interface ElectionsDataSource {
         numWinners: Int,
         result: VoteCountingResponse,
     ): Result<VoteCountingResponse>
+
+    /**
+     * Up to [limit] closed elections with no stored result for their own number of seats yet,
+     * oldest first.
+     */
+    suspend fun getUncountedClosedElections(limit: Int): Result<List<ElectionId>>
 }
 

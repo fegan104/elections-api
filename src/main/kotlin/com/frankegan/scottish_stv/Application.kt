@@ -35,6 +35,8 @@ fun Application.module() {
         },
         webUrl = System.getenv("WEB_URL") ?: DEFAULT_WEB_URL,
     )
+    val schedulerSecret = System.getenv("SCHEDULER_SECRET")?.takeIf { it.isNotBlank() }
+    if (schedulerSecret == null) log.warn("SCHEDULER_SECRET isn't set, so the scheduled close job is turned off")
     configureRouting(
         routePrefix = "/api/v1",
         electionsDataSource = electionsDataSource,
@@ -42,6 +44,7 @@ fun Application.module() {
         pushSubscriptions = pushSubscriptions,
         vapidPublicKey = vapidKeys.publicKeyBase64Url,
         emailGuestLinks = emailGuestLinks,
+        schedulerSecret = schedulerSecret,
         closeElection = CloseElection(electionsDataSource, ResultsNotifier(pushSubscriptions, pushSender, log)),
     )
     configureCors()

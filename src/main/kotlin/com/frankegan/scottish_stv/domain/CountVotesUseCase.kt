@@ -62,6 +62,21 @@ class CountVotesUseCase(
         )
     }
 
+    /**
+     * Counts a closed election and stores its result, if that hasn't happened yet, so the first
+     * person to open the results doesn't wait for the count. Returns true if this call counted it.
+     * Skips the voter list, which isn't stored: it's looked up when someone views the results.
+     */
+    suspend fun precount(electionId: ElectionId): Result<Boolean> = runCatching {
+        val election = electionsDataSource.getElectionOrNotFound(electionId)
+        if (election.isOpen) return@runCatching false
+        if (electionsDataSource.getElectionResult(electionId, election.numWinners).getOrThrow() != null) {
+            return@runCatching false
+        }
+        storedOrNewCount(election, election.numWinners)
+        true
+    }
+
     private suspend fun storedOrNewCount(election: Election, numWinners: Int): VoteCountingResponse {
         electionsDataSource.getElectionResult(election.id, numWinners).getOrThrow()?.let { return it }
 
@@ -70,9 +85,10 @@ class CountVotesUseCase(
         val ballots = electionsDataSource.getElectionBallots(election.id).getOrElse { emptyList() }
         val result = countVotes(election.id, candidates, ballots, numWinners, seed)
 
-        // Anyone can ask for any number of seats, so only store counts for numbers that make sense;
-        // larger ones are still repeatable because they reuse the stored seed.
-        if (numWinners > candidates.size) return result
+        // Tests can count for any number of seats, so only store counts for numbers that make sense;
+        // larger ones are still repeatable because they reuse the stored seed. The election's own
+        // number is always stored, or the scheduled job would count it again on every run.
+        if (numWinners > candidates.size && numWinners != election.numWinners) return result
         return electionsDataSource.saveElectionResult(election.id, numWinners, result).getOrThrow()
     }
 

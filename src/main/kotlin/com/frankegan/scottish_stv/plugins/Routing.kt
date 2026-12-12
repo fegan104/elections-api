@@ -35,6 +35,12 @@ fun Application.configureRouting(
     pushSubscriptions: PushSubscriptionsDataSource? = null,
     /** The server's VAPID public key, which browsers subscribe with. */
     vapidPublicKey: String? = null,
+    /**
+     * The secret the scheduler sends in the [SCHEDULER_SECRET_HEADER] header to run [runScheduledWork].
+     * Null turns that route off.
+     */
+    schedulerSecret: String? = null,
+    runScheduledWork: RunScheduledWork = RunScheduledWork(electionsDataSource, closeElection, countVotes),
 ) {
     /** The signed-in caller's account. */
     suspend fun RoutingContext.authenticatedUser(): User {
@@ -90,13 +96,18 @@ fun Application.configureRouting(
             val code = call.request.queryParameters["code"] ?: throw InvalidRequest("code is required.")
             call.respond(saveBallot.asGuest(electionId, code, receiveBallot()).getOrThrow())
         }
-        // Closes every election whose end time has passed. Elections also close the moment anyone
-        // looks at them after their end time, so this is only needed for things that should happen
-        // on time with nobody looking (like "results are in" notifications): a Cloud Scheduler job
-        // can call it every minute. No sign-in needed: it only does what any read would do anyway.
+        // Called by a Cloud Scheduler job: closes every election whose end time has passed (sending
+        // "results are in" notifications on time) and counts closed elections ahead of time, so
+        // nobody waits for a count. Elections still close the moment anyone looks at them after
+        // their end time, so a late or missed run only delays notifications. Only the scheduler,
+        // which knows the secret, can start it: counting is the slowest thing the API does.
         post("$routePrefix/elections/close-due") {
+            val secret = schedulerSecret ?: return@post call.respond(HttpStatusCode.NotFound)
+            if (!secretsMatch(call.request.headers[SCHEDULER_SECRET_HEADER], secret)) {
+                return@post call.respond(HttpStatusCode.Unauthorized)
+            }
             call.response.header(HttpHeaders.CacheControl, "no-store")
-            call.respond(CloseDueResponse(closed = closeElection.closeDue()))
+            call.respond(runScheduledWork())
         }
         get("$routePrefix/push/public-key") {
             val publicKey = vapidPublicKey ?: return@get call.respond(HttpStatusCode.NotFound)
@@ -269,6 +280,13 @@ fun Application.configureRouting(
         }
     }
 }
+
+/** The header Cloud Scheduler sends the scheduler secret in. */
+const val SCHEDULER_SECRET_HEADER = "X-Scheduler-Secret"
+
+/** Compares in constant time, so response timing doesn't reveal how much of a guess was right. */
+private fun secretsMatch(given: String?, expected: String): Boolean =
+    given != null && java.security.MessageDigest.isEqual(given.toByteArray(), expected.toByteArray())
 
 /** The most guest links one election can have. */
 internal const val MAX_GUEST_VOTERS = 500

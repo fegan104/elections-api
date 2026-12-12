@@ -50,6 +50,7 @@ class AdminToolsTest {
             NoOpAuthenticationDataSource,
             clock = { now },
             closeElection = CloseElection(dataSource, ElectionClosedListener { closed += it }, clock = { now }),
+            schedulerSecret = "scheduler-secret",
         )
     }
 
@@ -187,7 +188,7 @@ class AdminToolsTest {
         val manual = create("""{"name":"Manual","numWinners":1,"candidates":["A"]}""")
         now = now.plusSeconds(3600)
 
-        val sweep = client.post("/api/v1/elections/close-due")
+        val sweep = client.post("/api/v1/elections/close-due") { header("X-Scheduler-Secret", "scheduler-secret") }
         assertEquals(HttpStatusCode.OK, sweep.status)
         assertEquals(1, sweep.json().getValue("closed").jsonPrimitive.int)
         assertEquals(listOf("Due"), closed.map { it.name })
@@ -195,7 +196,7 @@ class AdminToolsTest {
         assertTrue(getElection(later.id).isOpen)
         assertTrue(getElection(manual.id).isOpen)
 
-        assertEquals(0, client.post("/api/v1/elections/close-due").json().getValue("closed").jsonPrimitive.int)
+        assertEquals(0, client.post("/api/v1/elections/close-due") { header("X-Scheduler-Secret", "scheduler-secret") }.json().getValue("closed").jsonPrimitive.int)
     }
 
     @Test

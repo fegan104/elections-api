@@ -436,6 +436,14 @@ class SqlDelightElectionsDataSource(private val database: Database) : ElectionsD
         }
     }
 
+    override suspend fun getUncountedClosedElections(limit: Int): Result<List<ElectionId>> {
+        return runQuery {
+            database.electionResultsQueries.getUncountedClosedElections(limit.toLong())
+                .executeAsList()
+                .map { ElectionId(it) }
+        }
+    }
+
     /**
      * Runs an insert that may lose a race with another server instance inserting the same key.
      * The loser's insert fails on the primary key, which is fine: the caller then reads the winner's row.

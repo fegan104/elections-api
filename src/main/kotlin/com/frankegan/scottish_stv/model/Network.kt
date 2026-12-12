@@ -58,6 +58,8 @@ object CandidateRequestSerializer :
 data class CloseDueResponse(
     /** How many elections this call closed. */
     val closed: Int,
+    /** How many closed elections this call counted and stored the results of. */
+    val counted: Int = 0,
 )
 
 /** The JSON body of every 4xx response, so clients can tell failures apart. */

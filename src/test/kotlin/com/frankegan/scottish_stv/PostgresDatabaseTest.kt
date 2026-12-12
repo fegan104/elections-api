@@ -477,6 +477,31 @@ class PostgresDatabaseTest {
     }
 
     @Test
+    fun `Closed elections without a stored result are found until they are counted`() = runTest {
+        val openId = ElectionId()
+        val closedId = ElectionId()
+        val admin = User(UserId(), "Admin")
+        electionsDataSource.saveUser(admin)
+        for (id in listOf(openId, closedId)) {
+            electionsDataSource.saveElection(
+                Election(id, name = "E", administrators = setOf(admin.id), numWinners = 2,
+                    candidates = listOf("A", "B", "C").map { ElectionCandidate(electionId = id, name = it) }.toSet())
+            )
+        }
+        electionsDataSource.closeElection(closedId)
+        val uncounted = electionsDataSource.getUncountedClosedElections(limit = 100).getOrThrow()
+        assertTrue(closedId in uncounted)
+        assertTrue(openId !in uncounted)
+
+        assertTrue(countVotes.precount(closedId).getOrThrow())
+        assertTrue(closedId !in electionsDataSource.getUncountedClosedElections(limit = 100).getOrThrow())
+        assertEquals(false, countVotes.precount(closedId).getOrThrow(), "counted only once")
+        assertEquals(2, countVotes(closedId).getOrThrow().voteCountingResponse!!.winners.size)
+        tearDownElection(electionsDataSource, closedId, admin.id)
+        electionsDataSource.deleteElection(openId)
+    }
+
+    @Test
     fun `The number of seats is stored and used for the results`() = runTest {
         val electionId = ElectionId()
         val admin = User(UserId(), "Admin")
