@@ -9,22 +9,26 @@ CREATE TABLE IF NOT EXISTS GuestVoters (
   label varchar NOT NULL,
   -- Keeps the administrator's list in the order the links were made.
   sortOrder integer NOT NULL,
-  hasVoted boolean NOT NULL DEFAULT FALSE
+  hasVoted boolean NOT NULL DEFAULT FALSE,
+  -- Where the link was emailed, if the administrator sent it by email. Only administrators see it.
+  -- Existing databases get this and emailedAt from ADDED_COLUMNS in plugins/Database.kt.
+  email varchar,
+  emailedAt TIMESTAMPTZ
 );
 
 CREATE INDEX IF NOT EXISTS idx_guest_voters_electionId ON GuestVoters(electionId);
 
 insertGuestVoter:
-INSERT INTO GuestVoters (id, electionId, code, label, sortOrder) VALUES (?, ?, ?, ?, ?);
+INSERT INTO GuestVoters (id, electionId, code, label, sortOrder, email) VALUES (?, ?, ?, ?, ?, ?);
 
 getGuestVoters:
-SELECT id, electionId, code, label, hasVoted
+SELECT id, electionId, code, label, hasVoted, email, emailedAt IS NOT NULL AS emailed
 FROM GuestVoters
 WHERE electionId = :electionId
 ORDER BY sortOrder;
 
 getGuestVoterByCode:
-SELECT id, electionId, code, label, hasVoted
+SELECT id, electionId, code, label, hasVoted, email, emailedAt IS NOT NULL AS emailed
 FROM GuestVoters
 WHERE electionId = :electionId AND code = :code;
 
@@ -49,3 +53,7 @@ WHERE id = :id AND hasVoted = FALSE;
 deleteUnusedGuestVoter:
 DELETE FROM GuestVoters
 WHERE id = :id AND electionId = :electionId AND hasVoted = FALSE;
+
+markGuestEmailed:
+UPDATE GuestVoters SET emailedAt = CURRENT_TIMESTAMP
+WHERE id = :id;

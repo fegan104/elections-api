@@ -114,4 +114,11 @@ data class GuestVoter(
     /** How the guest appears in the list of voters. */
     val label: String,
     val hasVoted: Boolean = false,
+    /** Where the link was emailed, if it was. Only the election's administrators see it. */
+    val email: String? = null,
+    /** True once the link was sent to [email]. */
+    val emailed: Boolean = false,
 )
+
+/** A guest link to make: shown as [label] (or a numbered name if null), and emailed to [email] if given. */
+data class NewGuestVoter(val label: String?, val email: String? = null)

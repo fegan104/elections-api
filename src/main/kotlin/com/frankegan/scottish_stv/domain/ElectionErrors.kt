@@ -25,3 +25,7 @@ class GuestVoterNotFound : ElectionError("guest_voter_not_found", "This voting l
 class GuestVoterUsed : ElectionError("guest_voter_used", "This link has already been used to vote, so it can't be removed.")
 
 class NotSignedIn : ElectionError("not_signed_in", "Sign in to do that.")
+
+class EmailNotConfigured : ElectionError("email_not_configured", "Sending email isn't set up on this server yet.")
+
+class GuestHasNoEmail : ElectionError("guest_has_no_email", "This guest link has no email address to send it to.")

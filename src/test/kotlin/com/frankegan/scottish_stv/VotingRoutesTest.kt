@@ -5,6 +5,8 @@ import com.frankegan.scottish_stv.data.NoOpAuthenticationDataSource
 import com.frankegan.scottish_stv.data.SqlDelightElectionsDataSource
 import com.frankegan.scottish_stv.domain.InvalidRequest
 import com.frankegan.scottish_stv.model.CreateGuestVotersRequest
+import com.frankegan.scottish_stv.model.GuestInvitee
+import com.frankegan.scottish_stv.model.NewGuestVoter
 import com.frankegan.scottish_stv.model.FirebaseUser
 import com.frankegan.scottish_stv.model.FirebaseUserId
 import com.frankegan.scottish_stv.plugins.*
@@ -156,11 +158,20 @@ class VotingRoutesTest {
 
     @Test
     fun `guest link requests are checked`() {
-        assertEquals(listOf("Ada", null), guestLabels(CreateGuestVotersRequest(labels = listOf(" Ada ", ""))))
-        assertEquals(listOf(null, null), guestLabels(CreateGuestVotersRequest(count = 2)))
-        assertThrows<InvalidRequest> { guestLabels(CreateGuestVotersRequest()) }
-        assertThrows<InvalidRequest> { guestLabels(CreateGuestVotersRequest(count = -1)) }
-        assertThrows<InvalidRequest> { guestLabels(CreateGuestVotersRequest(count = MAX_GUEST_VOTERS + 1)) }
-        assertThrows<InvalidRequest> { guestLabels(CreateGuestVotersRequest(labels = listOf("x".repeat(MAX_GUEST_LABEL_LENGTH + 1)))) }
+        fun labels(request: CreateGuestVotersRequest) = newGuestVoters(request).map { it.label }
+        assertEquals(listOf("Ada", null), labels(CreateGuestVotersRequest(labels = listOf(" Ada ", ""))))
+        assertEquals(listOf(null, null), labels(CreateGuestVotersRequest(count = 2)))
+        assertEquals(
+            listOf(NewGuestVoter("Ada", "ada@example.com"), NewGuestVoter(null, "grace@example.com")),
+            newGuestVoters(CreateGuestVotersRequest(invitees = listOf(GuestInvitee(" ada@example.com ", "Ada"), GuestInvitee("grace@example.com", " ")))),
+        )
+        assertThrows<InvalidRequest> { newGuestVoters(CreateGuestVotersRequest()) }
+        assertThrows<InvalidRequest> { newGuestVoters(CreateGuestVotersRequest(count = -1)) }
+        assertThrows<InvalidRequest> { newGuestVoters(CreateGuestVotersRequest(count = MAX_GUEST_VOTERS + 1)) }
+        assertThrows<InvalidRequest> { newGuestVoters(CreateGuestVotersRequest(labels = listOf("x".repeat(MAX_GUEST_LABEL_LENGTH + 1)))) }
+        assertThrows<InvalidRequest> { newGuestVoters(CreateGuestVotersRequest(invitees = listOf(GuestInvitee("not-an-email")))) }
+        assertThrows<InvalidRequest> {
+            newGuestVoters(CreateGuestVotersRequest(invitees = listOf(GuestInvitee("a@example.com"), GuestInvitee("A@example.com"))))
+        }
     }
 }

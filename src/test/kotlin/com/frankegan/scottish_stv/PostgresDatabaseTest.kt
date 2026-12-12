@@ -337,11 +337,11 @@ class PostgresDatabaseTest {
         electionsDataSource.saveElection(
             Election(electionId, name = "Guests", administrators = setOf(admin.id), candidates = setOf(red, green), numWinners = 1)
         )
-        val guests = electionsDataSource.createGuestVoters(electionId, listOf("Ada", null, "Grace")).getOrThrow()
+        val guests = electionsDataSource.createGuestVoters(electionId, listOf("Ada", null, "Grace").map { NewGuestVoter(it) }).getOrThrow()
         assertEquals(listOf("Ada", "Guest 2", "Grace"), guests.map { it.label })
         assertEquals(3, guests.map { it.code }.toSet().size)
         // Numbering carries on from the links made before.
-        assertEquals("Guest 4", electionsDataSource.createGuestVoters(electionId, listOf(null)).getOrThrow().single().label)
+        assertEquals("Guest 4", electionsDataSource.createGuestVoters(electionId, listOf(NewGuestVoter(null))).getOrThrow().single().label)
 
         val saveBallot = SaveBallotUseCase(electionsDataSource)
         val ada = guests[0]

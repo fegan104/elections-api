@@ -21,7 +21,8 @@ fun Application.configureRouting(
     getUser: GetUser = GetUser(electionsDataSource),
     getElections: GetElections = GetElections(electionsDataSource, getUser),
     countVotes: CountVotesUseCase = CountVotesUseCase(electionsDataSource, authDataSource),
-    saveBallot: SaveBallotUseCase = SaveBallotUseCase(electionsDataSource)
+    saveBallot: SaveBallotUseCase = SaveBallotUseCase(electionsDataSource),
+    emailGuestLinks: EmailGuestLinks = EmailGuestLinks(electionsDataSource, emailSender = null, webUrl = DEFAULT_WEB_URL),
 ) {
     /** The signed-in caller's account. */
     suspend fun RoutingContext.authenticatedUser(): User {
@@ -30,12 +31,15 @@ fun Application.configureRouting(
     }
 
     /** The request's election, which [user] must administer. */
-    suspend fun RoutingContext.administeredElectionId(user: User): ElectionId {
+    suspend fun RoutingContext.administeredElection(user: User): Election {
         val electionId = parseElectionId(call.request.queryParameters["electionId"])
         val election = electionsDataSource.getElectionOrNotFound(electionId)
         if (user.id !in election.administrators) throw NotAdministrator()
-        return electionId
+        return election
     }
+
+    /** The id of the request's election, which [user] must administer. */
+    suspend fun RoutingContext.administeredElectionId(user: User): ElectionId = administeredElection(user).id
 
     routing {
         get("$routePrefix/") {
@@ -143,18 +147,32 @@ fun Application.configureRouting(
                 call.respond(electionsDataSource.getGuestVoters(electionId).getOrThrow())
             }
             post("$routePrefix/elections/guest-voters") {
-                val electionId = administeredElectionId(authenticatedUser())
+                val election = administeredElection(authenticatedUser())
                 val request: CreateGuestVotersRequest = try {
                     call.receive()
                 } catch (e: ContentTransformationException) {
                     throw InvalidRequest("The guest list couldn't be read.")
                 }
-                val labels = guestLabels(request)
-                val existing = electionsDataSource.getGuestVoters(electionId).getOrThrow().size
-                if (existing + labels.size > MAX_GUEST_VOTERS) {
+                val newGuests = newGuestVoters(request)
+                if (newGuests.any { it.email != null } && !emailGuestLinks.isConfigured) throw EmailNotConfigured()
+                val existing = electionsDataSource.getGuestVoters(election.id).getOrThrow().size
+                if (existing + newGuests.size > MAX_GUEST_VOTERS) {
                     throw InvalidRequest("An election can have at most $MAX_GUEST_VOTERS guest links.")
                 }
-                call.respond(HttpStatusCode.Created, electionsDataSource.createGuestVoters(electionId, labels).getOrThrow())
+                val created = electionsDataSource.createGuestVoters(election.id, newGuests).getOrThrow()
+                // The links exist even if some emails fail; those show as not emailed and can be sent again.
+                val result = if (created.any { it.email != null }) emailGuestLinks(election, created) else created
+                call.respond(HttpStatusCode.Created, result)
+            }
+            post("$routePrefix/elections/guest-voters/{guestVoterId}/email") {
+                val election = administeredElection(authenticatedUser())
+                val guestVoterId = runCatching { UserId(UUID.fromString(call.parameters["guestVoterId"])) }
+                    .getOrElse { throw GuestVoterNotFound() }
+                val guest = electionsDataSource.getGuestVoters(election.id).getOrThrow().firstOrNull { it.id == guestVoterId }
+                    ?: throw GuestVoterNotFound()
+                if (guest.email == null) throw GuestHasNoEmail()
+                if (guest.hasVoted) throw GuestVoterUsed()
+                call.respond(emailGuestLinks(election, listOf(guest)).single())
             }
             delete("$routePrefix/elections/guest-voters/{guestVoterId}") {
                 val electionId = administeredElectionId(authenticatedUser())
@@ -191,19 +209,34 @@ internal const val MAX_GUEST_VOTERS = 500
 /** The longest guest label, so the list of voters stays readable. */
 internal const val MAX_GUEST_LABEL_LENGTH = 60
 
+/** Where guest links point when no WEB_URL is configured. */
+const val DEFAULT_WEB_URL = "https://elections.frankegan.com"
+
+/** A loose check that catches typos like a missing @ or domain; the email service does the rest. */
+private val EMAIL_PATTERN = Regex("^[^@\\s<>]+@[^@\\s<>]+\\.[^@\\s<>]+$")
+
 /**
- * The labels for a request's new guest links: one per label (blank ones get a numbered name), then
- * [CreateGuestVotersRequest.count] more numbered ones.
+ * The new guest links a request asks for: one per label (blank ones get a numbered name), one per
+ * invitee (emailed to them), then [CreateGuestVotersRequest.count] more numbered ones.
  */
-internal fun guestLabels(request: CreateGuestVotersRequest): List<String?> {
+internal fun newGuestVoters(request: CreateGuestVotersRequest): List<NewGuestVoter> {
     if (request.count < 0) throw InvalidRequest("count can't be negative.")
-    val labels = request.labels.map { it.trim().ifEmpty { null } } + List(request.count) { null }
-    if (labels.isEmpty()) throw InvalidRequest("Ask for at least one guest link.")
-    if (labels.size > MAX_GUEST_VOTERS) throw InvalidRequest("An election can have at most $MAX_GUEST_VOTERS guest links.")
-    if (labels.any { it != null && it.length > MAX_GUEST_LABEL_LENGTH }) {
+    val invitees = request.invitees.map { invitee ->
+        val email = invitee.email.trim()
+        if (email.length > 254 || !EMAIL_PATTERN.matches(email)) throw InvalidRequest("\"$email\" isn't an email address.")
+        NewGuestVoter(label = invitee.name?.trim()?.ifEmpty { null }, email = email)
+    }
+    val duplicate = invitees.groupBy { it.email!!.lowercase() }.entries.firstOrNull { it.value.size > 1 }
+    if (duplicate != null) throw InvalidRequest("${duplicate.key} is on the list more than once.")
+    val guests = request.labels.map { NewGuestVoter(it.trim().ifEmpty { null }) } +
+        invitees +
+        List(request.count) { NewGuestVoter(null) }
+    if (guests.isEmpty()) throw InvalidRequest("Ask for at least one guest link.")
+    if (guests.size > MAX_GUEST_VOTERS) throw InvalidRequest("An election can have at most $MAX_GUEST_VOTERS guest links.")
+    if (guests.any { it.label != null && it.label.length > MAX_GUEST_LABEL_LENGTH }) {
         throw InvalidRequest("Guest names can be at most $MAX_GUEST_LABEL_LENGTH characters.")
     }
-    return labels
+    return guests
 }
 
 /** Reads a ballot from the request body. */

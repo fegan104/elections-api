@@ -13,6 +13,7 @@ import com.frankegan.scottish_stv.model.ElectionId
 import com.frankegan.scottish_stv.model.FirebaseUser
 import com.frankegan.scottish_stv.model.FirebaseUserId
 import com.frankegan.scottish_stv.model.GuestVoter
+import com.frankegan.scottish_stv.model.NewGuestVoter
 import com.frankegan.scottish_stv.model.User
 import com.frankegan.scottish_stv.model.UserId
 import com.frankegan.scottish_stv.model.VoteCountingResponse
@@ -224,22 +225,30 @@ class SqlDelightElectionsDataSource(private val database: Database) : ElectionsD
         }
     }
 
-    override suspend fun createGuestVoters(electionId: ElectionId, labels: List<String?>): Result<List<GuestVoter>> {
+    override suspend fun createGuestVoters(electionId: ElectionId, guests: List<NewGuestVoter>): Result<List<GuestVoter>> {
         return runQuery {
             val queries = database.guestVotersQueries
             database.transactionWithResult {
                 val first = queries.nextGuestVoterPosition(electionId.id).executeAsOne().toInt()
-                labels.mapIndexed { index, label ->
+                guests.mapIndexed { index, newGuest ->
                     val sortOrder = first + index
                     val guest = GuestVoter(
                         electionId = electionId,
                         code = newGuestCode(),
-                        label = label ?: "Guest $sortOrder",
+                        label = newGuest.label ?: "Guest $sortOrder",
+                        email = newGuest.email,
                     )
-                    queries.insertGuestVoter(guest.id.id, electionId.id, guest.code, guest.label, sortOrder)
+                    queries.insertGuestVoter(guest.id.id, electionId.id, guest.code, guest.label, sortOrder, guest.email)
                     guest
                 }
             }
+        }
+    }
+
+    override suspend fun markGuestEmailed(guestVoterId: UserId): Result<Unit> {
+        return runQuery {
+            database.guestVotersQueries.markGuestEmailed(guestVoterId.id)
+            Unit
         }
     }
 
@@ -367,12 +376,22 @@ class SqlDelightElectionsDataSource(private val database: Database) : ElectionsD
     }
 }
 
-private fun guestVoter(id: UUID, electionId: UUID, code: String, label: String, hasVoted: Boolean) = GuestVoter(
+private fun guestVoter(
+    id: UUID,
+    electionId: UUID,
+    code: String,
+    label: String,
+    hasVoted: Boolean,
+    email: String?,
+    emailed: Boolean?,
+) = GuestVoter(
     id = UserId(id),
     electionId = ElectionId(electionId),
     code = code,
     label = label,
     hasVoted = hasVoted,
+    email = email,
+    emailed = emailed == true,
 )
 
 /** Letters and digits that can't be mistaken for each other when read aloud or copied by hand. */

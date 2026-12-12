@@ -33,8 +33,11 @@ interface ElectionsDataSource {
 
     suspend fun saveRankVoteBallot(electionId: ElectionId, voterId: UserId, ballot: Ballot): Result<Unit>
 
-    /** Creates one guest voting link per label, in order. */
-    suspend fun createGuestVoters(electionId: ElectionId, labels: List<String?>): Result<List<GuestVoter>>
+    /** Creates one guest voting link per entry, in order. */
+    suspend fun createGuestVoters(electionId: ElectionId, guests: List<NewGuestVoter>): Result<List<GuestVoter>>
+
+    /** Records that a guest's link was emailed to them. */
+    suspend fun markGuestEmailed(guestVoterId: UserId): Result<Unit>
 
     /** The election's guest voting links, in the order they were made. */
     suspend fun getGuestVoters(electionId: ElectionId): Result<List<GuestVoter>>

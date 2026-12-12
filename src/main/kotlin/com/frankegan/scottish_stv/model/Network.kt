@@ -115,12 +115,20 @@ data class ElectionsWinnersResponse(
 )
 /**
  * Asks for guest voting links. Each label becomes one link; blank labels get "Guest 1", "Guest 2"…
- * [count] adds that many more unlabelled links.
+ * Each invitee gets a link that is emailed to them. [count] adds that many more unlabelled links.
  */
 @Serializable
 data class CreateGuestVotersRequest(
     val labels: List<String> = emptyList(),
+    val invitees: List<GuestInvitee> = emptyList(),
     val count: Int = 0,
+)
+
+/** Someone to email a guest link to. Without a [name] they are listed as "Guest N", never by email. */
+@Serializable
+data class GuestInvitee(
+    val email: String,
+    val name: String? = null,
 )
 
 /** What a guest's voting link shows before they vote. */
