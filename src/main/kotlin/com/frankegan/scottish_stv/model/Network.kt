@@ -113,3 +113,24 @@ data class ElectionsWinnersResponse(
     val voters: List<User>,
     val voteCountingResponse: VoteCountingResponse? = null,
 )
+/**
+ * Asks for guest voting links. Each label becomes one link; blank labels get "Guest 1", "Guest 2"…
+ * [count] adds that many more unlabelled links.
+ */
+@Serializable
+data class CreateGuestVotersRequest(
+    val labels: List<String> = emptyList(),
+    val count: Int = 0,
+)
+
+/** The ballot a voter cast in an election, so they can see and change it. */
+@Serializable
+data class VoterBallotResponse(
+    val hasVoted: Boolean,
+    /** False when the ballot can't be changed: the election is closed, or it was cast before changes were possible. */
+    val canChange: Boolean,
+    /** The voter's rankings, best first. Empty if they haven't voted or the ballot can't be read back. */
+    val rankings: List<RankedVoteRequest> = emptyList(),
+    /** For a guest link, the guest's name as the administrator wrote it. */
+    val guestLabel: String? = null,
+)

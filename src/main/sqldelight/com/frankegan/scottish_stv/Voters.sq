@@ -2,6 +2,10 @@ CREATE TABLE IF NOT EXISTS Voters (
   id uuid NOT NULL PRIMARY KEY,
   userId uuid NOT NULL REFERENCES Users (id) ON DELETE CASCADE,
   electionId uuid NOT NULL REFERENCES Elections (id) ON DELETE CASCADE,
+  -- The voter's current ballot, so they can change it while the election is open. Null for ballots
+  -- cast before votes could be changed. Existing databases get this column from ADDED_COLUMNS in
+  -- plugins/Database.kt. The API never reveals which ballot is whose.
+  ballotId uuid REFERENCES Ballots (id) ON DELETE SET NULL,
   UNIQUE (userId, electionId)
 );
 
@@ -10,7 +14,18 @@ CREATE INDEX IF NOT EXISTS idx_voters_userId ON Voters(userId);
 CREATE INDEX IF NOT EXISTS idx_voters_electionId ON Voters(electionId);
 
 insertVoter:
-INSERT INTO Voters (id, userId, electionId) VALUES (?, ?, ?);
+INSERT INTO Voters (id, userId, electionId, ballotId) VALUES (?, ?, ?, ?);
+
+getVoterBallot:
+SELECT ballotId
+FROM Voters
+WHERE userId = :userId AND electionId = :electionId;
+
+-- Swaps a voter's ballot, but only if it is still the one the caller read. Two changes sent at once
+-- can't both win: the loser updates no row and rolls back.
+replaceVoterBallot:
+UPDATE Voters SET ballotId = :newBallotId
+WHERE userId = :userId AND electionId = :electionId AND ballotId = :oldBallotId;
 
 getVoters:
 SELECT

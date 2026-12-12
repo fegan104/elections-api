@@ -303,28 +303,108 @@ class PostgresDatabaseTest {
     }
 
     @Test
-    fun `A second ballot from the same voter is rejected and nothing is saved`() = runTest {
+    fun `A voter can change their ballot until the election closes, and only the latest counts`() = runTest {
         val electionId = ElectionId()
         val voter = User(UserId(), "Voter")
         electionsDataSource.saveUser(voter)
         val red = ElectionCandidate(electionId = electionId, name = "Reds")
         val green = ElectionCandidate(electionId = electionId, name = "Greens")
         electionsDataSource.saveElection(
-            Election(electionId, name = "Once", administrators = setOf(voter.id), candidates = setOf(red, green), numWinners = 1)
+            Election(electionId, name = "Changeable", administrators = setOf(voter.id), candidates = setOf(red, green), numWinners = 1)
         )
         val saveBallot = SaveBallotUseCase(electionsDataSource)
+        assertEquals(null, electionsDataSource.getVoterBallot(electionId, voter.id).getOrThrow())
 
         saveBallot(electionId, voter.id, Ballot(rankings = listOf(BallotRanking(candidateId = red.id, rank = 1)))).getOrThrow()
-        val second = saveBallot(electionId, voter.id, Ballot(rankings = listOf(BallotRanking(candidateId = green.id, rank = 1))))
-        assertIs<AlreadyVoted>(second.exceptionOrNull())
+        saveBallot(
+            electionId, voter.id,
+            Ballot(rankings = listOf(BallotRanking(candidateId = green.id, rank = 1), BallotRanking(candidateId = red.id, rank = 2))),
+        ).getOrThrow()
 
-        // Even when the use case's own check is skipped (two requests at once), the database refuses it.
-        val racing = electionsDataSource.saveRankVoteBallot(
-            electionId, voter.id, Ballot(rankings = listOf(BallotRanking(candidateId = green.id, rank = 1)))
-        )
-        assertIs<AlreadyVoted>(racing.exceptionOrNull())
-        assertEquals(1, electionsDataSource.getElectionBallots(electionId).getOrThrow().size)
+        val ballots = electionsDataSource.getElectionBallots(electionId).getOrThrow()
+        assertEquals(1, ballots.size)
+        val stored = electionsDataSource.getVoterBallot(electionId, voter.id).getOrThrow()!!.rankings!!
+        assertEquals(listOf(green.id to 1, red.id to 2), stored.map { it.candidateId to it.rank })
+        assertEquals(setOf(voter.id), electionsDataSource.getElectionById(electionId).getOrThrow().voters)
+
+        electionsDataSource.closeElection(electionId)
+        val late = saveBallot(electionId, voter.id, Ballot(rankings = listOf(BallotRanking(candidateId = red.id, rank = 1))))
+        assertIs<ElectionClosed>(late.exceptionOrNull())
+        assertEquals(green.id, countVotes(electionId).getOrThrow().voteCountingResponse!!.winners.single().candidate.id)
         tearDownElection(electionsDataSource, electionId, voter.id)
+    }
+
+    @Test
+    fun `A ballot cast before ballots were linked to voters can't be changed`() = runTest {
+        val electionId = ElectionId()
+        val voter = User(UserId(), "Early voter")
+        electionsDataSource.saveUser(voter)
+        val red = ElectionCandidate(electionId = electionId, name = "Reds")
+        electionsDataSource.saveElection(
+            Election(electionId, name = "Old", administrators = setOf(voter.id), candidates = setOf(red), numWinners = 1)
+        )
+        // How a vote was stored before: a voter row and an unlinked ballot.
+        database.votersQueries.insertVoter(UUID.randomUUID(), voter.id.id, electionId.id, null)
+        database.ballotsQueries.insertBallot(UUID.randomUUID(), electionId.id)
+
+        val stored = electionsDataSource.getVoterBallot(electionId, voter.id).getOrThrow()
+        assertEquals(StoredVote(rankings = null), stored)
+        val election = electionsDataSource.getElectionById(electionId).getOrThrow()
+        assertEquals(VoterBallotResponse(hasVoted = true, canChange = false), voterBallotResponse(election, stored))
+        val again = SaveBallotUseCase(electionsDataSource)(
+            electionId, voter.id, Ballot(rankings = listOf(BallotRanking(candidateId = red.id, rank = 1)))
+        )
+        assertIs<AlreadyVoted>(again.exceptionOrNull())
+        tearDownElection(electionsDataSource, electionId, voter.id)
+    }
+
+    @Test
+    fun `Guests vote once per link, can change their ballot, and are listed by their label`() = runTest {
+        val electionId = ElectionId()
+        val admin = User(UserId(), "Admin")
+        electionsDataSource.saveUser(admin)
+        val red = ElectionCandidate(electionId = electionId, name = "Reds")
+        val green = ElectionCandidate(electionId = electionId, name = "Greens")
+        electionsDataSource.saveElection(
+            Election(electionId, name = "Guests", administrators = setOf(admin.id), candidates = setOf(red, green), numWinners = 1)
+        )
+        val guests = electionsDataSource.createGuestVoters(electionId, listOf("Ada", null, "Grace")).getOrThrow()
+        assertEquals(listOf("Ada", "Guest 2", "Grace"), guests.map { it.label })
+        assertEquals(3, guests.map { it.code }.toSet().size)
+        // Numbering carries on from the links made before.
+        assertEquals("Guest 4", electionsDataSource.createGuestVoters(electionId, listOf(null)).getOrThrow().single().label)
+
+        val saveBallot = SaveBallotUseCase(electionsDataSource)
+        val ada = guests[0]
+        saveBallot.asGuest(electionId, ada.code, Ballot(rankings = listOf(BallotRanking(candidateId = red.id, rank = 1)))).getOrThrow()
+        saveBallot.asGuest(electionId, ada.code, Ballot(rankings = listOf(BallotRanking(candidateId = green.id, rank = 1)))).getOrThrow()
+        saveBallot.asGuest(electionId, guests[2].code, Ballot(rankings = listOf(BallotRanking(candidateId = green.id, rank = 1)))).getOrThrow()
+
+        assertEquals(2, electionsDataSource.getElectionBallots(electionId).getOrThrow().size)
+        val adaNow = electionsDataSource.getGuestVoter(electionId, ada.code).getOrThrow()!!
+        assertTrue(adaNow.hasVoted)
+        assertEquals(listOf(green.id), electionsDataSource.getGuestVoterBallot(adaNow).getOrThrow()!!.rankings!!.map { it.candidateId })
+        assertEquals(setOf(ada.id, guests[2].id), electionsDataSource.getElectionById(electionId).getOrThrow().voters)
+        assertEquals(setOf(ada.id, guests[2].id), electionsDataSource.getElectionsForUser(admin.id).getOrThrow().single().voters)
+
+        val wrongCode = saveBallot.asGuest(electionId, "not-a-code", Ballot(rankings = listOf(BallotRanking(candidateId = red.id, rank = 1))))
+        assertIs<GuestVoterNotFound>(wrongCode.exceptionOrNull())
+
+        // A used link can't be removed; an unused one can.
+        assertIs<GuestVoterUsed>(electionsDataSource.deleteGuestVoter(electionId, ada.id).exceptionOrNull())
+        electionsDataSource.deleteGuestVoter(electionId, guests[1].id).getOrThrow()
+        assertEquals(listOf("Ada", "Grace", "Guest 4"), electionsDataSource.getGuestVoters(electionId).getOrThrow().map { it.label })
+
+        electionsDataSource.closeElection(electionId)
+        val late = saveBallot.asGuest(electionId, ada.code, Ballot(rankings = listOf(BallotRanking(candidateId = red.id, rank = 1))))
+        assertIs<ElectionClosed>(late.exceptionOrNull())
+        val results = countVotes(electionId).getOrThrow()
+        assertEquals(green.id, results.voteCountingResponse!!.winners.single().candidate.id)
+        assertEquals(
+            setOf(User(ada.id, "Ada", isGuest = true), User(guests[2].id, "Grace", isGuest = true)),
+            results.voters.toSet(),
+        )
+        tearDownElection(electionsDataSource, electionId, admin.id)
     }
 
     @Test

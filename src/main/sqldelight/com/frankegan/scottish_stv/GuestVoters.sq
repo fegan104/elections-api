@@ -1,0 +1,55 @@
+-- People who vote without an account, through a link with a one-time code. The election's
+-- administrator creates one per guest and shares it; the code can cast one ballot, which can be
+-- changed with the same link while the election is open.
+CREATE TABLE IF NOT EXISTS GuestVoters (
+  id uuid NOT NULL PRIMARY KEY,
+  electionId uuid NOT NULL REFERENCES Elections (id) ON DELETE CASCADE,
+  code varchar NOT NULL UNIQUE,
+  -- Shown in the election's list of voters, like an account's name.
+  label varchar NOT NULL,
+  -- Keeps the administrator's list in the order the links were made.
+  sortOrder integer NOT NULL,
+  ballotId uuid REFERENCES Ballots (id) ON DELETE SET NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_guest_voters_electionId ON GuestVoters(electionId);
+
+insertGuestVoter:
+INSERT INTO GuestVoters (id, electionId, code, label, sortOrder) VALUES (?, ?, ?, ?, ?);
+
+getGuestVoters:
+SELECT id, electionId, code, label, ballotId
+FROM GuestVoters
+WHERE electionId = :electionId
+ORDER BY sortOrder;
+
+getGuestVoterByCode:
+SELECT id, electionId, code, label, ballotId
+FROM GuestVoters
+WHERE electionId = :electionId AND code = :code;
+
+nextGuestVoterPosition:
+SELECT COALESCE(MAX(sortOrder), 0) + 1
+FROM GuestVoters
+WHERE electionId = :electionId;
+
+-- The guests who have voted in any of the given elections, to list with each election's voters.
+getGuestVoterIdsForElections:
+SELECT electionId, id
+FROM GuestVoters
+WHERE electionId IN :electionIds AND ballotId IS NOT NULL;
+
+-- Records a guest's first ballot, unless another request got there first.
+claimGuestVoterBallot:
+UPDATE GuestVoters SET ballotId = :ballotId
+WHERE id = :id AND ballotId IS NULL;
+
+-- Swaps a guest's ballot, but only if it is still the one the caller read.
+replaceGuestVoterBallot:
+UPDATE GuestVoters SET ballotId = :newBallotId
+WHERE id = :id AND ballotId = :oldBallotId;
+
+-- Only a link that hasn't been used to vote can be removed, so no counted ballot loses its voter.
+deleteUnusedGuestVoter:
+DELETE FROM GuestVoters
+WHERE id = :id AND electionId = :electionId AND ballotId IS NULL;

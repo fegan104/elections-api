@@ -2,19 +2,18 @@ package com.frankegan.scottish_stv.domain
 
 import com.frankegan.scottish_stv.data.ElectionsDataSource
 import com.frankegan.scottish_stv.data.EmptyResultSetException
-import com.frankegan.scottish_stv.model.Ballot
-import com.frankegan.scottish_stv.model.Election
-import com.frankegan.scottish_stv.model.ElectionId
-import com.frankegan.scottish_stv.model.UserId
+import com.frankegan.scottish_stv.data.StoredVote
+import com.frankegan.scottish_stv.model.*
 
 /**
- * Checks a ballot and saves it.
+ * Checks a ballot and saves it, replacing the voter's earlier ballot if they had one.
  *
  * Fails with [ElectionNotFound], [ElectionClosed], [AlreadyVoted] or [InvalidBallot] when the
  * ballot can't be accepted, so the API can tell the voter why.
  */
 class SaveBallotUseCase(private val electionsDataSource: ElectionsDataSource) {
 
+    /** Saves the ballot of a signed-in voter. */
     suspend operator fun invoke(
         electionId: ElectionId,
         userId: UserId,
@@ -22,14 +21,35 @@ class SaveBallotUseCase(private val electionsDataSource: ElectionsDataSource) {
     ): Result<Ballot> = runCatching {
         val election = electionsDataSource.getElectionOrNotFound(electionId)
         if (!election.isOpen) throw ElectionClosed()
-        if (userId in election.voters) throw AlreadyVoted()
         validateBallot(election, ballot)
-        // The data source checks open/closed and the one-ballot-per-voter rule again inside its
-        // transaction, so two ballots sent at once can't both get in.
+        // The data source checks open/closed again inside its transaction, and only lets one of two
+        // ballots sent at once by the same voter in.
         electionsDataSource.saveRankVoteBallot(electionId, userId, ballot).getOrThrow()
         ballot
     }
+
+    /** Saves the ballot of a guest voting through the link with [guestCode]. */
+    suspend fun asGuest(
+        electionId: ElectionId,
+        guestCode: String,
+        ballot: Ballot,
+    ): Result<Ballot> = runCatching {
+        val election = electionsDataSource.getElectionOrNotFound(electionId)
+        val guest = electionsDataSource.getGuestVoter(electionId, guestCode).getOrThrow() ?: throw GuestVoterNotFound()
+        if (!election.isOpen) throw ElectionClosed()
+        validateBallot(election, ballot)
+        electionsDataSource.saveGuestBallot(electionId, guest.id, ballot).getOrThrow()
+        ballot
+    }
 }
+
+/** What a voter sees about their own ballot: whether they voted, how, and whether they can still change it. */
+internal fun voterBallotResponse(election: Election, vote: StoredVote?, guestLabel: String? = null) = VoterBallotResponse(
+    hasVoted = vote != null,
+    canChange = election.isOpen && vote?.rankings != null,
+    rankings = vote?.rankings.orEmpty().sortedBy { it.rank }.map { RankedVoteRequest(it.candidateId, it.rank) },
+    guestLabel = guestLabel,
+)
 
 /**
  * A ballot must rank at least one of the election's own candidates, each at most once, with ranks

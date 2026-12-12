@@ -73,6 +73,9 @@ internal val ADDED_COLUMNS = listOf(
     "UPDATE Elections SET numWinners = 1 WHERE numWinners IS NULL",
     "ALTER TABLE Elections ALTER COLUMN numWinners SET DEFAULT 1",
     "ALTER TABLE Elections ALTER COLUMN numWinners SET NOT NULL",
+    // Voters can change their ballot, so each voter row points at its current ballot. Ballots cast
+    // before this have no link and can't be changed.
+    "ALTER TABLE Voters ADD COLUMN IF NOT EXISTS ballotId uuid REFERENCES Ballots (id) ON DELETE SET NULL",
 )
 
 /** Adds any column in [ADDED_COLUMNS] that an existing database doesn't have yet. */

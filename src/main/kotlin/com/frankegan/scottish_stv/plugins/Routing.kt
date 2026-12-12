@@ -23,6 +23,20 @@ fun Application.configureRouting(
     countVotes: CountVotesUseCase = CountVotesUseCase(electionsDataSource, authDataSource),
     saveBallot: SaveBallotUseCase = SaveBallotUseCase(electionsDataSource)
 ) {
+    /** The signed-in caller's account. */
+    suspend fun RoutingContext.authenticatedUser(): User {
+        val firebaseUser: FirebaseUser = call.principal() ?: throw NotSignedIn()
+        return getUser(firebaseUser).getOrNull() ?: throw NotSignedIn()
+    }
+
+    /** The request's election, which [user] must administer. */
+    suspend fun RoutingContext.administeredElectionId(user: User): ElectionId {
+        val electionId = parseElectionId(call.request.queryParameters["electionId"])
+        val election = electionsDataSource.getElectionOrNotFound(electionId)
+        if (user.id !in election.administrators) throw NotAdministrator()
+        return electionId
+    }
+
     routing {
         get("$routePrefix/") {
             call.respondText("Hello, 🌎!")
@@ -45,6 +59,21 @@ fun Application.configureRouting(
                 if (winnersResponse.election.isOpen) "no-store" else "public, max-age=604800",
             )
             call.respond(winnersResponse)
+        }
+        // Guests vote through a link with a one-time code instead of signing in.
+        get("$routePrefix/elections/guest-ballot") {
+            val electionId = parseElectionId(call.request.queryParameters["electionId"])
+            val code = call.request.queryParameters["code"] ?: throw InvalidRequest("code is required.")
+            val election = electionsDataSource.getElectionOrNotFound(electionId)
+            val guest = electionsDataSource.getGuestVoter(electionId, code).getOrThrow() ?: throw GuestVoterNotFound()
+            val vote = electionsDataSource.getGuestVoterBallot(guest).getOrThrow()
+            call.response.header(HttpHeaders.CacheControl, "no-store")
+            call.respond(voterBallotResponse(election, vote, guestLabel = guest.label))
+        }
+        post("$routePrefix/elections/guest-vote") {
+            val electionId = parseElectionId(call.request.queryParameters["electionId"])
+            val code = call.request.queryParameters["code"] ?: throw InvalidRequest("code is required.")
+            call.respond(saveBallot.asGuest(electionId, code, receiveBallot()).getOrThrow())
         }
         authenticate(FIREBASE_AUTH) {
             get("$routePrefix/users/authenticated") {
@@ -107,21 +136,41 @@ fun Application.configureRouting(
                 val user = getUser(firebaseUser).getOrNull()
                     ?: return@post call.respond(HttpStatusCode.Unauthorized)
                 val electionId = parseElectionId(call.request.queryParameters["electionId"])
-
-                val voteRequests: List<RankedVoteRequest> = try {
+                call.respond(saveBallot(electionId, user.id, receiveBallot()).getOrThrow())
+            }
+            get("$routePrefix/elections/ballot") {
+                val user = authenticatedUser()
+                val electionId = parseElectionId(call.request.queryParameters["electionId"])
+                val election = electionsDataSource.getElectionOrNotFound(electionId)
+                val vote = electionsDataSource.getVoterBallot(electionId, user.id).getOrThrow()
+                call.response.header(HttpHeaders.CacheControl, "no-store")
+                call.respond(voterBallotResponse(election, vote))
+            }
+            get("$routePrefix/elections/guest-voters") {
+                val electionId = administeredElectionId(authenticatedUser())
+                call.response.header(HttpHeaders.CacheControl, "no-store")
+                call.respond(electionsDataSource.getGuestVoters(electionId).getOrThrow())
+            }
+            post("$routePrefix/elections/guest-voters") {
+                val electionId = administeredElectionId(authenticatedUser())
+                val request: CreateGuestVotersRequest = try {
                     call.receive()
                 } catch (e: ContentTransformationException) {
-                    throw InvalidBallot("The ballot couldn't be read.")
+                    throw InvalidRequest("The guest list couldn't be read.")
                 }
-                val ballot = Ballot(
-                    rankings = voteRequests.map { vote ->
-                        BallotRanking(
-                            candidateId = vote.candidateId,
-                            rank = vote.rank,
-                        )
-                    }
-                )
-                call.respond(saveBallot(electionId, user.id, ballot).getOrThrow())
+                val labels = guestLabels(request)
+                val existing = electionsDataSource.getGuestVoters(electionId).getOrThrow().size
+                if (existing + labels.size > MAX_GUEST_VOTERS) {
+                    throw InvalidRequest("An election can have at most $MAX_GUEST_VOTERS guest links.")
+                }
+                call.respond(HttpStatusCode.Created, electionsDataSource.createGuestVoters(electionId, labels).getOrThrow())
+            }
+            delete("$routePrefix/elections/guest-voters/{guestVoterId}") {
+                val electionId = administeredElectionId(authenticatedUser())
+                val guestVoterId = runCatching { UserId(UUID.fromString(call.parameters["guestVoterId"])) }
+                    .getOrElse { throw GuestVoterNotFound() }
+                electionsDataSource.deleteGuestVoter(electionId, guestVoterId).getOrThrow()
+                call.respond(HttpStatusCode.NoContent)
             }
             post("$routePrefix/elections/close") {
                 val firebaseUser: FirebaseUser = call.principal() ?: return@post call.respond(
@@ -143,6 +192,41 @@ fun Application.configureRouting(
             }
         }
     }
+}
+
+/** The most guest links one election can have. */
+internal const val MAX_GUEST_VOTERS = 500
+
+/** The longest guest label, so the list of voters stays readable. */
+internal const val MAX_GUEST_LABEL_LENGTH = 60
+
+/**
+ * The labels for a request's new guest links: one per label (blank ones get a numbered name), then
+ * [CreateGuestVotersRequest.count] more numbered ones.
+ */
+internal fun guestLabels(request: CreateGuestVotersRequest): List<String?> {
+    if (request.count < 0) throw InvalidRequest("count can't be negative.")
+    val labels = request.labels.map { it.trim().ifEmpty { null } } + List(request.count) { null }
+    if (labels.isEmpty()) throw InvalidRequest("Ask for at least one guest link.")
+    if (labels.size > MAX_GUEST_VOTERS) throw InvalidRequest("An election can have at most $MAX_GUEST_VOTERS guest links.")
+    if (labels.any { it != null && it.length > MAX_GUEST_LABEL_LENGTH }) {
+        throw InvalidRequest("Guest names can be at most $MAX_GUEST_LABEL_LENGTH characters.")
+    }
+    return labels
+}
+
+/** Reads a ballot from the request body. */
+private suspend fun RoutingContext.receiveBallot(): Ballot {
+    val voteRequests: List<RankedVoteRequest> = try {
+        call.receive()
+    } catch (e: ContentTransformationException) {
+        throw InvalidBallot("The ballot couldn't be read.")
+    }
+    return Ballot(
+        rankings = voteRequests.map { vote ->
+            BallotRanking(candidateId = vote.candidateId, rank = vote.rank)
+        }
+    )
 }
 
 /** Parses an election id from a request, failing with a 400 instead of a 500 when it's malformed. */

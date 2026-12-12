@@ -12,3 +12,9 @@ CREATE INDEX IF NOT EXISTS idx_ballot_rankings_candidateId ON BallotRankings(can
 
 insertBallotRanking:
 INSERT INTO BallotRankings (id, ballotId, candidateId, ranking) VALUES (?, ?, ?, ?);
+
+getBallotRankings:
+SELECT candidateId, ranking
+FROM BallotRankings
+WHERE ballotId = :ballotId
+ORDER BY ranking;

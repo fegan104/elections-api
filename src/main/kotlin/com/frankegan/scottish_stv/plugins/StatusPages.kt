@@ -10,9 +10,10 @@ import io.ktor.server.response.*
 /** The HTTP status for each [ElectionError]. */
 fun ElectionError.httpStatus(): HttpStatusCode = when (this) {
     is InvalidRequest, is InvalidBallot, is InvalidElection -> HttpStatusCode.BadRequest
-    is ElectionNotFound -> HttpStatusCode.NotFound
+    is ElectionNotFound, is GuestVoterNotFound -> HttpStatusCode.NotFound
+    is NotSignedIn -> HttpStatusCode.Unauthorized
     is NotAdministrator -> HttpStatusCode.Forbidden
-    is ElectionClosed, is AlreadyVoted -> HttpStatusCode.Conflict
+    is ElectionClosed, is AlreadyVoted, is GuestVoterUsed, is BallotChanged -> HttpStatusCode.Conflict
 }
 
 /**

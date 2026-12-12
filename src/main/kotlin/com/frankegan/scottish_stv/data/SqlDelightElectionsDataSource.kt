@@ -1,9 +1,7 @@
 package com.frankegan.scottish_stv.data
 
 import app.cash.sqldelight.ExecutableQuery
-import com.frankegan.scottish_stv.domain.AlreadyVoted
-import com.frankegan.scottish_stv.domain.ElectionClosed
-import com.frankegan.scottish_stv.domain.ElectionNotFound
+import com.frankegan.scottish_stv.domain.*
 import com.frankegan.scottish_stv.model.Ballot
 import com.frankegan.scottish_stv.model.BallotId
 import com.frankegan.scottish_stv.model.BallotRanking
@@ -14,6 +12,7 @@ import com.frankegan.scottish_stv.model.ElectionCandidate
 import com.frankegan.scottish_stv.model.ElectionId
 import com.frankegan.scottish_stv.model.FirebaseUser
 import com.frankegan.scottish_stv.model.FirebaseUserId
+import com.frankegan.scottish_stv.model.GuestVoter
 import com.frankegan.scottish_stv.model.User
 import com.frankegan.scottish_stv.model.UserId
 import com.frankegan.scottish_stv.model.VoteCountingResponse
@@ -24,6 +23,7 @@ import com.frankegan.scottish_stv.sqldelight.Database
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import java.security.SecureRandom
 import java.sql.SQLException
 import java.util.UUID
 import kotlin.coroutines.CoroutineContext
@@ -75,7 +75,7 @@ class SqlDelightElectionsDataSource(private val database: Database) : ElectionsD
                 )
             }.groupBy { election ->
                 election.id
-            }.values.reduceByElection()
+            }.values.reduceByElection().withGuestVoters()
         }
     }
 
@@ -98,7 +98,7 @@ class SqlDelightElectionsDataSource(private val database: Database) : ElectionsD
                         )
                     ),
                 )
-            }.reduceToElection()
+            }.reduceToElection().let { listOf(it).withGuestVoters().single() }
         }
     }
 
@@ -206,31 +206,156 @@ class SqlDelightElectionsDataSource(private val database: Database) : ElectionsD
     ): Result<Unit> {
         return runQuery {
             database.transaction {
-                val isOpen = database.electionsQueries.isElectionOpen(electionId.id).executeAsOneOrNull()
-                    ?: throw ElectionNotFound()
-                if (!isOpen) throw ElectionClosed()
-                // Record the voter first: a second ballot from the same person fails here on the
-                // unique (userId, electionId) key, and the transaction rolls back.
+                requireOpen(electionId)
+                val voters = database.votersQueries
+                val existing = voters.getVoterBallot(userId = voterId.id, electionId = electionId.id).executeAsOneOrNull()
+                if (existing != null) {
+                    // Ballots from before votes could be changed aren't linked to their voter.
+                    val oldBallotId = existing.ballotId ?: throw AlreadyVoted()
+                    insertBallot(electionId, ballot)
+                    val updated = voters.replaceVoterBallot(
+                        newBallotId = ballot.id.id,
+                        userId = voterId.id,
+                        electionId = electionId.id,
+                        oldBallotId = oldBallotId,
+                    ).value
+                    if (updated != 1L) throw BallotChanged()
+                    database.ballotsQueries.deleteBallot(oldBallotId)
+                    return@transaction
+                }
+                insertBallot(electionId, ballot)
+                // A first ballot sent twice at once fails here on the unique (userId, electionId)
+                // key, and the transaction rolls back.
                 try {
-                    database.votersQueries.insertVoter(
+                    voters.insertVoter(
                         id = UUID.randomUUID(),
                         userId = voterId.id,
                         electionId = electionId.id,
+                        ballotId = ballot.id.id,
                     )
                 } catch (e: Exception) {
-                    if (e.isUniqueViolation()) throw AlreadyVoted()
+                    if (e.isUniqueViolation()) throw BallotChanged()
                     throw e
                 }
-                database.ballotsQueries.insertBallot(id = ballot.id.id, electionId = electionId.id)
-                for (ranking in ballot.rankings) {
-                    database.ballotRankingsQueries.insertBallotRanking(
-                        id = UUID.randomUUID(),
-                        ballotId = ballot.id.id,
-                        candidateId = ranking.candidateId.id,
-                        ranking = ranking.rank,
+            }
+        }
+    }
+
+    override suspend fun getVoterBallot(electionId: ElectionId, voterId: UserId): Result<StoredVote?> {
+        return runQuery {
+            val row = database.votersQueries.getVoterBallot(userId = voterId.id, electionId = electionId.id)
+                .executeAsOneOrNull() ?: return@runQuery null
+            StoredVote(rankings = row.ballotId?.let(::readBallotRankings))
+        }
+    }
+
+    override suspend fun createGuestVoters(electionId: ElectionId, labels: List<String?>): Result<List<GuestVoter>> {
+        return runQuery {
+            val queries = database.guestVotersQueries
+            database.transactionWithResult {
+                val first = queries.nextGuestVoterPosition(electionId.id).executeAsOne().toInt()
+                labels.mapIndexed { index, label ->
+                    val sortOrder = first + index
+                    val guest = GuestVoter(
+                        electionId = electionId,
+                        code = newGuestCode(),
+                        label = label ?: "Guest $sortOrder",
                     )
+                    queries.insertGuestVoter(guest.id.id, electionId.id, guest.code, guest.label, sortOrder)
+                    guest
                 }
             }
+        }
+    }
+
+    override suspend fun getGuestVoters(electionId: ElectionId): Result<List<GuestVoter>> {
+        return runQuery {
+            database.guestVotersQueries.getGuestVoters(electionId.id, ::guestVoter).executeAsList()
+        }
+    }
+
+    override suspend fun getGuestVoter(electionId: ElectionId, code: String): Result<GuestVoter?> {
+        return runQuery {
+            database.guestVotersQueries.getGuestVoterByCode(electionId.id, code, ::guestVoter).executeAsOneOrNull()
+        }
+    }
+
+    override suspend fun getGuestVoterBallot(guestVoter: GuestVoter): Result<StoredVote?> {
+        return runQuery {
+            val row = database.guestVotersQueries.getGuestVoterByCode(guestVoter.electionId.id, guestVoter.code)
+                .executeAsOneOrNull()
+            row?.ballotId?.let { StoredVote(readBallotRankings(it)) }
+        }
+    }
+
+    override suspend fun saveGuestBallot(electionId: ElectionId, guestVoterId: UserId, ballot: Ballot): Result<Unit> {
+        return runQuery {
+            database.transaction {
+                requireOpen(electionId)
+                val queries = database.guestVotersQueries
+                val guest = queries.getGuestVoters(electionId.id).executeAsList().firstOrNull { it.id == guestVoterId.id }
+                    ?: throw GuestVoterNotFound()
+                insertBallot(electionId, ballot)
+                val oldBallotId = guest.ballotId
+                val updated = if (oldBallotId == null) {
+                    queries.claimGuestVoterBallot(ballotId = ballot.id.id, id = guest.id).value
+                } else {
+                    queries.replaceGuestVoterBallot(newBallotId = ballot.id.id, id = guest.id, oldBallotId = oldBallotId).value
+                }
+                // Another ballot from the same link got in first; roll this one back.
+                if (updated != 1L) throw BallotChanged()
+                if (oldBallotId != null) database.ballotsQueries.deleteBallot(oldBallotId)
+            }
+        }
+    }
+
+    override suspend fun deleteGuestVoter(electionId: ElectionId, guestVoterId: UserId): Result<Unit> {
+        return runQuery {
+            database.transaction {
+                val queries = database.guestVotersQueries
+                val guest = queries.getGuestVoters(electionId.id).executeAsList().firstOrNull { it.id == guestVoterId.id }
+                    ?: throw GuestVoterNotFound()
+                if (guest.ballotId != null) throw GuestVoterUsed()
+                val deleted = queries.deleteUnusedGuestVoter(id = guest.id, electionId = electionId.id).value
+                if (deleted != 1L) throw GuestVoterUsed()
+            }
+        }
+    }
+
+    /** Fails unless the election exists and is open. Call inside a transaction. */
+    private fun requireOpen(electionId: ElectionId) {
+        val isOpen = database.electionsQueries.isElectionOpen(electionId.id).executeAsOneOrNull()
+            ?: throw ElectionNotFound()
+        if (!isOpen) throw ElectionClosed()
+    }
+
+    /** Inserts a ballot and its rankings. Call inside a transaction. */
+    private fun insertBallot(electionId: ElectionId, ballot: Ballot) {
+        database.ballotsQueries.insertBallot(id = ballot.id.id, electionId = electionId.id)
+        for (ranking in ballot.rankings) {
+            database.ballotRankingsQueries.insertBallotRanking(
+                id = UUID.randomUUID(),
+                ballotId = ballot.id.id,
+                candidateId = ranking.candidateId.id,
+                ranking = ranking.rank,
+            )
+        }
+    }
+
+    private fun readBallotRankings(ballotId: UUID): List<BallotRanking> =
+        database.ballotRankingsQueries.getBallotRankings(ballotId) { candidateId, ranking ->
+            BallotRanking(ballotId = BallotId(ballotId), candidateId = CandidateId(candidateId), rank = ranking)
+        }.executeAsList()
+
+    /** Adds the guests who have voted to each election's voters. */
+    private fun List<Election>.withGuestVoters(): List<Election> {
+        if (isEmpty()) return this
+        val guestIds = database.guestVotersQueries.getGuestVoterIdsForElections(map { it.id.id })
+            .executeAsList()
+            .groupBy({ it.electionId }, { UserId(it.id) })
+        return map { election ->
+            val guests = guestIds[election.id.id] ?: return@map election
+            election.copy(voters = election.voters + guests)
         }
     }
 
@@ -287,6 +412,22 @@ class SqlDelightElectionsDataSource(private val database: Database) : ElectionsD
         }
     }
 }
+
+private fun guestVoter(id: UUID, electionId: UUID, code: String, label: String, ballotId: UUID?) = GuestVoter(
+    id = UserId(id),
+    electionId = ElectionId(electionId),
+    code = code,
+    label = label,
+    hasVoted = ballotId != null,
+)
+
+/** Letters and digits that can't be mistaken for each other when read aloud or copied by hand. */
+private const val GUEST_CODE_ALPHABET = "23456789abcdefghjkmnpqrstuvwxyz"
+private val guestCodeRandom = SecureRandom()
+
+/** A fresh, unguessable guest code: 12 characters, about 59 bits. */
+internal fun newGuestCode(): String =
+    String(CharArray(12) { GUEST_CODE_ALPHABET[guestCodeRandom.nextInt(GUEST_CODE_ALPHABET.length)] })
 
 /** Stored results are read back with whatever model is current, so tolerate fields that were removed since. */
 private val storedResultJson = Json { ignoreUnknownKeys = true }
