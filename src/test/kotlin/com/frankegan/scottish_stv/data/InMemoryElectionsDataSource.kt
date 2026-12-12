@@ -15,6 +15,8 @@ class InMemoryElectionsDataSource : ElectionsDataSource {
     private val ballotsByElection = mutableMapOf<ElectionId, List<Ballot>>()
     val tieBreakSeeds = mutableMapOf<ElectionId, Long>()
     val storedResults = mutableMapOf<Pair<ElectionId, Int>, VoteCountingResponse>()
+    /** App users by their Firebase uid. */
+    val users = mutableMapOf<FirebaseUserId, User>()
 
     /** Declares an election and returns its id. */
     fun election(
@@ -74,15 +76,25 @@ class InMemoryElectionsDataSource : ElectionsDataSource {
         elections[electionId] = elections.getValue(electionId).copy(isOpen = false)
     }
 
-    override suspend fun getElectionsForUser(userId: UserId): Result<List<Election>> = TODO()
-    override suspend fun saveElection(election: Election) = TODO()
+    override suspend fun getElectionsForUser(userId: UserId): Result<List<Election>> =
+        Result.success(elections.values.filter { userId in it.administrators })
+    override suspend fun saveElection(election: Election) {
+        elections[election.id] = election
+        candidatesByElection[election.id] = election.candidates.toList()
+        ballotsByElection[election.id] = emptyList()
+    }
     override suspend fun saveUser(user: User) = TODO()
-    override suspend fun saveUser(user: FirebaseUser) = TODO()
+    override suspend fun saveUser(user: FirebaseUser) {
+        check(user.id !in users) { "duplicate key: ${user.id}" }
+        users[user.id] = User(name = user.displayName)
+    }
     override suspend fun getUser(userId: UserId): Result<User> = TODO()
-    override suspend fun getUser(firebaseUserId: FirebaseUserId): Result<User> = TODO()
+    override suspend fun getUser(firebaseUserId: FirebaseUserId): Result<User> =
+        users[firebaseUserId]?.let { Result.success(it) } ?: Result.failure(EmptyResultSetException())
     override suspend fun deleteUser(userId: UserId) = TODO()
     override suspend fun deleteElection(electionId: ElectionId) = TODO()
-    override suspend fun saveRankVoteBallot(electionId: ElectionId, voterId: UserId, ballot: Ballot): Result<Unit> = TODO()
+    override suspend fun saveRankVoteBallot(electionId: ElectionId, voterId: UserId, ballot: Ballot): Result<Unit> =
+        runCatching { addBallots(electionId, listOf(ballot)) }
 
     companion object {
         /** A ballot with explicit (candidate, rank) pairs, for building malformed ballots. */
