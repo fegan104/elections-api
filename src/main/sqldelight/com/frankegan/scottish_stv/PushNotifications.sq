@@ -1,0 +1,44 @@
+-- The server's VAPID key pair for Web Push, generated on first startup (see push/VapidKeys.kt).
+-- Browsers tie each push subscription to the public key, so it must never change once in use.
+-- Keys are base64url: the public key is the 65-byte uncompressed P-256 point, the private key the
+-- 32-byte scalar.
+CREATE TABLE IF NOT EXISTS PushServerKeys (
+  name varchar PRIMARY KEY NOT NULL,
+  publicKey varchar NOT NULL,
+  privateKey varchar NOT NULL,
+  createdAt TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+-- A browser that asked to be told when an election's results are in. Sent once, when the election
+-- closes, then deleted.
+CREATE TABLE IF NOT EXISTS ElectionPushSubscriptions (
+  electionId uuid NOT NULL REFERENCES Elections (id) ON DELETE CASCADE,
+  endpoint varchar NOT NULL,
+  p256dh varchar NOT NULL,
+  auth varchar NOT NULL,
+  userId uuid NOT NULL REFERENCES Users (id) ON DELETE CASCADE,
+  createdAt TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (electionId, endpoint)
+);
+
+getServerKeys:
+SELECT publicKey, privateKey FROM PushServerKeys WHERE name = :name;
+
+insertServerKeys:
+INSERT INTO PushServerKeys (name, publicKey, privateKey) VALUES (:name, :publicKey, :privateKey);
+
+getSubscriptions:
+SELECT endpoint, p256dh, auth FROM ElectionPushSubscriptions WHERE electionId = :electionId;
+
+isSubscribed:
+SELECT count(*) FROM ElectionPushSubscriptions WHERE electionId = :electionId AND endpoint = :endpoint;
+
+insertSubscription:
+INSERT INTO ElectionPushSubscriptions (electionId, endpoint, p256dh, auth, userId)
+VALUES (:electionId, :endpoint, :p256dh, :auth, :userId);
+
+deleteSubscription:
+DELETE FROM ElectionPushSubscriptions WHERE electionId = :electionId AND endpoint = :endpoint;
+
+deleteSubscriptionsForElection:
+DELETE FROM ElectionPushSubscriptions WHERE electionId = :electionId;

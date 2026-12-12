@@ -2,6 +2,8 @@ package com.frankegan.scottish_stv.plugins
 
 import com.frankegan.scottish_stv.data.AuthenticationDataSource
 import com.frankegan.scottish_stv.data.ElectionsDataSource
+import com.frankegan.scottish_stv.data.PushSubscriptionsDataSource
+import com.frankegan.scottish_stv.push.pushSubscriptionProblem
 import com.frankegan.scottish_stv.domain.*
 import com.frankegan.scottish_stv.model.*
 import com.google.firebase.auth.FirebaseAuth
@@ -29,6 +31,10 @@ fun Application.configureRouting(
     saveBallot: SaveBallotUseCase = SaveBallotUseCase(electionsDataSource, closeElection),
     editElection: EditElection = EditElection(electionsDataSource, closeElection, clock),
     emailGuestLinks: EmailGuestLinks = EmailGuestLinks(electionsDataSource, emailSender = null, webUrl = DEFAULT_WEB_URL),
+    /** Where "results are in" subscriptions are kept. Null turns those routes off. */
+    pushSubscriptions: PushSubscriptionsDataSource? = null,
+    /** The server's VAPID public key, which browsers subscribe with. */
+    vapidPublicKey: String? = null,
 ) {
     /** The signed-in caller's account. */
     suspend fun RoutingContext.authenticatedUser(): User {
@@ -91,6 +97,12 @@ fun Application.configureRouting(
         post("$routePrefix/elections/close-due") {
             call.response.header(HttpHeaders.CacheControl, "no-store")
             call.respond(CloseDueResponse(closed = closeElection.closeDue()))
+        }
+        get("$routePrefix/push/public-key") {
+            val publicKey = vapidPublicKey ?: return@get call.respond(HttpStatusCode.NotFound)
+            // The key never changes once generated.
+            call.response.header(HttpHeaders.CacheControl, "public, max-age=86400")
+            call.respond(PushPublicKey(publicKey))
         }
         authenticate(FIREBASE_AUTH) {
             get("$routePrefix/users/authenticated") {
@@ -222,6 +234,38 @@ fun Application.configureRouting(
 
                 call.respond(countVotes(electionId).getOrThrow())
             }
+            if (pushSubscriptions != null) {
+                // Turn "results are in" notifications on or off for one election, in one browser.
+                post("$routePrefix/elections/notifications/subscribe") {
+                    val firebaseUser: FirebaseUser =
+                        call.principal() ?: return@post call.respond(HttpStatusCode.Unauthorized)
+                    val user = getUser(firebaseUser).getOrThrow()
+                    val electionId = parseElectionId(call.request.queryParameters["electionId"])
+                    val subscription: PushSubscription = try {
+                        call.receive()
+                    } catch (e: ContentTransformationException) {
+                        throw InvalidPushSubscription("The push subscription couldn't be read.")
+                    }
+                    pushSubscriptionProblem(subscription)?.let { throw InvalidPushSubscription(it) }
+                    val election = electionsDataSource.getElectionOrNotFound(electionId)
+                    if (!election.isOpen) throw ElectionClosed("This election has already closed, so its results are in.")
+                    pushSubscriptions.subscribe(electionId, user.id, subscription)
+                    call.respond(PushSubscriptionStatus(subscribed = true))
+                }
+                post("$routePrefix/elections/notifications/unsubscribe") {
+                    call.principal<FirebaseUser>() ?: return@post call.respond(HttpStatusCode.Unauthorized)
+                    val electionId = parseElectionId(call.request.queryParameters["electionId"])
+                    pushSubscriptions.unsubscribe(electionId, call.receivePushEndpoint())
+                    call.respond(PushSubscriptionStatus(subscribed = false))
+                }
+                post("$routePrefix/elections/notifications/status") {
+                    call.principal<FirebaseUser>() ?: return@post call.respond(HttpStatusCode.Unauthorized)
+                    val electionId = parseElectionId(call.request.queryParameters["electionId"])
+                    val subscribed = pushSubscriptions.isSubscribed(electionId, call.receivePushEndpoint())
+                    call.response.header(HttpHeaders.CacheControl, "no-store")
+                    call.respond(PushSubscriptionStatus(subscribed))
+                }
+            }
         }
     }
 }
@@ -274,6 +318,13 @@ private suspend fun RoutingContext.receiveBallot(): Ballot {
             BallotRanking(candidateId = vote.candidateId, rank = vote.rank)
         }
     )
+}
+
+/** Reads a `{"endpoint": ...}` body. The endpoint goes in the body because it's a long URL. */
+private suspend fun ApplicationCall.receivePushEndpoint(): String = try {
+    receive<PushEndpoint>().endpoint
+} catch (e: ContentTransformationException) {
+    throw InvalidPushSubscription("The push subscription couldn't be read.")
 }
 
 /** Parses an election id from a request, failing with a 400 instead of a 500 when it's malformed. */

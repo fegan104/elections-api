@@ -18,6 +18,9 @@ fun interface ElectionClosedListener {
 /**
  * The one place an election is closed, so every way of closing (an administrator, the end time
  * passing) draws the tie-break lot and tells [onClosed] the same way.
+ *
+ * [onClosed] runs before this returns, not in the background: Cloud Run throttles the CPU once a
+ * response has been sent, so work left running after it might never finish.
  */
 class CloseElection(
     private val electionsDataSource: ElectionsDataSource,

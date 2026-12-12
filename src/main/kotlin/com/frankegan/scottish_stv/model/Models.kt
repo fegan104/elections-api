@@ -131,3 +131,20 @@ data class GuestVoter(
 
 /** A guest link to make: shown as [label] (or a numbered name if null), and emailed to [email] if given. */
 data class NewGuestVoter(val label: String?, val email: String? = null)
+
+/** A browser's push subscription, as `PushSubscription.toJSON()` gives it. */
+@Serializable
+data class PushSubscription(val endpoint: String, val keys: Keys) {
+    @Serializable
+    data class Keys(val p256dh: String, val auth: String)
+}
+
+/** Identifies a browser's push subscription, for turning notifications off or checking them. */
+@Serializable
+data class PushEndpoint(val endpoint: String)
+
+@Serializable
+data class PushSubscriptionStatus(val subscribed: Boolean)
+
+@Serializable
+data class PushPublicKey(val publicKey: String)
