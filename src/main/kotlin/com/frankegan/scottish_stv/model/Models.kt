@@ -38,6 +38,11 @@ data class Election(
     /** When the election closes itself, or null if it only closes when an administrator closes it. */
     @Serializable(with = InstantSerializer::class)
     val closesAt: Instant? = null,
+    /**
+     * Invite-only: only guest links (invites) can vote. Signed-in accounts can't, administrators
+     * included, so an administrator who wants to vote makes a link for themselves.
+     */
+    val isPrivate: Boolean = false,
 ) {
     /** Whether the election is still marked open but its end time has passed, so it should be closed now. */
     fun isDueToClose(now: Instant = Instant.now()): Boolean =

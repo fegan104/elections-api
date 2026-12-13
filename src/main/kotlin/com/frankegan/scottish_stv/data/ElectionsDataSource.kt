@@ -42,6 +42,7 @@ interface ElectionsDataSource {
         name: String,
         numWinners: Int,
         closesAt: Instant?,
+        isPrivate: Boolean,
         candidates: List<ElectionCandidate>,
         detailsChanged: Boolean,
     ): Result<Unit>

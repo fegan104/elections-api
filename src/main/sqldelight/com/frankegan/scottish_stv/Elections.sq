@@ -8,7 +8,10 @@ CREATE TABLE IF NOT EXISTS Elections (
   numWinners integer NOT NULL DEFAULT 1,
   -- When the election closes itself, or NULL to close only by hand. Existing databases get this
   -- column from ADDED_COLUMNS in plugins/Database.kt.
-  closesAt TIMESTAMPTZ
+  closesAt TIMESTAMPTZ,
+  -- Invite-only: only guest links can vote, never signed-in accounts. Existing databases get this
+  -- column from ADDED_COLUMNS in plugins/Database.kt.
+  isPrivate boolean NOT NULL DEFAULT FALSE
 );
 
 getElectionById:
@@ -19,6 +22,7 @@ SELECT
     Elections.createdAt AS createdAt,
     Elections.numWinners AS numWinners,
     Elections.closesAt AS closesAt,
+    Elections.isPrivate AS isPrivate,
     Administrators.userId AS administratorUserId,
     Voters.userId AS voterUserId,
     Candidates.id AS candidateId,
@@ -39,6 +43,7 @@ SELECT
     Elections.createdAt AS createdAt,
     Elections.numWinners AS numWinners,
     Elections.closesAt AS closesAt,
+    Elections.isPrivate AS isPrivate,
     Administrators.userId AS administratorUserId,
     Voters.userId AS voterUserId,
     Candidates.id AS candidateId,
@@ -53,14 +58,14 @@ WHERE Administrators.userId = :userId
 ORDER BY Elections.isOpen DESC, Elections.createdAt DESC;
 
 insertElection:
-INSERT INTO Elections (id, name, isOpen, numWinners, closesAt) VALUES (?, ?, ?, ?, ?);
+INSERT INTO Elections (id, name, isOpen, numWinners, closesAt, isPrivate) VALUES (?, ?, ?, ?, ?, ?);
 
 -- Only flips an open election, so of two callers closing at once exactly one sees a row changed.
 closeElection:
 UPDATE Elections SET isOpen = FALSE WHERE id = :electionId AND isOpen = TRUE;
 
 updateElection:
-UPDATE Elections SET name = :name, numWinners = :numWinners, closesAt = :closesAt WHERE id = :electionId;
+UPDATE Elections SET name = :name, numWinners = :numWinners, closesAt = :closesAt, isPrivate = :isPrivate WHERE id = :electionId;
 
 getElectionsDueToClose:
 SELECT id FROM Elections WHERE isOpen = TRUE AND closesAt IS NOT NULL AND closesAt <= :now;

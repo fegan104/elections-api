@@ -33,6 +33,11 @@ class EmailNotConfigured : ElectionError("email_not_configured", "Sending email 
 class GuestHasNoEmail : ElectionError("guest_has_no_email", "This guest link has no email address to send it to.")
 class ElectionHasVotes : ElectionError(
     "election_has_votes",
-    "People have already voted, so the name, candidates and seats can't change. You can still change when it closes.",
+    "People have already voted, so the name, candidates, seats and who can vote can't change. You can still change when it closes.",
 )
 class InvalidPushSubscription(message: String) : ElectionError("invalid_push_subscription", message)
+
+class InviteOnly : ElectionError(
+    "invite_only",
+    "This election is invite-only. Vote with the link from your invite.",
+)
