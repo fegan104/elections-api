@@ -86,13 +86,18 @@ class VapidKeys(val publicKey: ECPublicKey, val privateKey: ECPrivateKey) {
     }
 }
 
+/** The push service's origin, which is the VAPID JWT's audience (no path, no default port). */
+internal fun pushServiceOrigin(endpoint: String): String = URI(endpoint).let { uri ->
+    if (uri.port == -1 || uri.port == 443 && uri.scheme == "https") "${uri.scheme}://${uri.host}" else "${uri.scheme}://${uri.host}:${uri.port}"
+}
+
 /**
  * The `Authorization` header for a push to [endpoint] (RFC 8292): a short-lived ES256 JWT for the
  * push service's origin, signed with the server's VAPID key, plus the public key to check it with.
  * [subject] is how a push service can contact the sender: a `mailto:` or `https:` URL.
  */
 internal fun vapidAuthorization(endpoint: String, keys: VapidKeys, subject: String, now: Instant = Instant.now()): String {
-    val audience = URI(endpoint).let { "${it.scheme}://${it.authority}" }
+    val audience = pushServiceOrigin(endpoint)
     val header = """{"typ":"JWT","alg":"ES256"}"""
     // At most 24 hours ahead, per the spec. Twelve leaves room for clock skew.
     val claims = """{"aud":${jsonString(audience)},"exp":${now.epochSecond + 12 * 60 * 60},"sub":${jsonString(subject)}}"""

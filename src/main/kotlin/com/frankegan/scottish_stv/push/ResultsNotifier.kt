@@ -17,9 +17,12 @@ import kotlinx.serialization.json.Json
 @Serializable
 data class ResultsNotification(val title: String, val body: String, val url: String, val tag: String)
 
+private fun String.ellipsize(max: Int): String = if (length <= max) this else take(max - 1).trimEnd() + "…"
+
 internal fun resultsNotificationFor(election: Election) = ResultsNotification(
     title = "Results are in",
-    body = "${election.name} has closed. See who won.",
+    // Keep the payload well under Apple's 4 KB limit, whatever the election is called.
+    body = "${election.name.ellipsize(120)} has closed. See who won.",
     url = "/view-results?electionId=${election.id.id}",
     // Replaces any earlier notification for the same election instead of stacking.
     tag = "results-${election.id.id}",

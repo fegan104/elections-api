@@ -1,6 +1,8 @@
 package com.frankegan.scottish_stv.model
 
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonIgnoreUnknownKeys
 import java.time.Instant
 import java.util.*
 
@@ -132,9 +134,16 @@ data class GuestVoter(
 /** A guest link to make: shown as [label] (or a numbered name if null), and emailed to [email] if given. */
 data class NewGuestVoter(val label: String?, val email: String? = null)
 
-/** A browser's push subscription, as `PushSubscription.toJSON()` gives it. */
+/**
+ * A browser's push subscription, as `PushSubscription.toJSON()` gives it. Browsers also send
+ * `expirationTime` (usually null) and may add other fields, so unknown keys are ignored.
+ */
+@OptIn(ExperimentalSerializationApi::class)
+@JsonIgnoreUnknownKeys
 @Serializable
 data class PushSubscription(val endpoint: String, val keys: Keys) {
+    @OptIn(ExperimentalSerializationApi::class)
+    @JsonIgnoreUnknownKeys
     @Serializable
     data class Keys(val p256dh: String, val auth: String)
 }
