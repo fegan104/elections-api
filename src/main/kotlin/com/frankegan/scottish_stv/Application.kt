@@ -24,6 +24,7 @@ fun Application.module() {
     val pushSender = HttpPushSender(
         keys = vapidKeys,
         subject = environment.config.propertyOrNull("push.subject")?.getString() ?: "https://elections.frankegan.com",
+        log = log,
     )
     configureContentNegotiation()
     configureStatusPages()

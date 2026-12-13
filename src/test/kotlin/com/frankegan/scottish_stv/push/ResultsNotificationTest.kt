@@ -215,6 +215,24 @@ class ResultsNotificationTest {
     }
 
     @Test
+    fun `accepts the subscription exactly as Safari sends it (Mac, or an iPhone Home Screen app)`() = testApplication {
+        app()
+        val electionId = createElection()
+        val endpoint = "https://web.push.apple.com/QGz3nB1yEJbqk1X_5gJk5VhTn4yQ7f9u0VZ9Jk0YwL2dYw"
+        val response = client.post("/api/v1/elections/notifications/subscribe?electionId=$electionId") {
+            signedInAs("voter:Voter")
+            contentType(ContentType.Application.Json)
+            setBody(
+                """{"endpoint":"$endpoint","expirationTime":null,""" +
+                    """"keys":{"p256dh":"BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4","auth":"BTBZMqHH6r4Tts7J_aSIgg"}}"""
+            )
+        }
+        assertEquals(HttpStatusCode.OK, response.status, response.bodyAsText())
+        close(electionId)
+        assertEquals(listOf(endpoint), sent.map { it.endpoint })
+    }
+
+    @Test
     fun `a body that isn't a subscription is a 400, not a 500`() = testApplication {
         app()
         val electionId = createElection()

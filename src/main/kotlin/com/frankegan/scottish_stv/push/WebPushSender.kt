@@ -6,7 +6,11 @@ import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
+import io.ktor.util.logging.*
+import java.time.Clock
 import java.time.Duration
+import java.time.Instant
+import java.util.concurrent.ConcurrentHashMap
 
 /** What a push service said about one notification. */
 enum class PushOutcome {
@@ -26,12 +30,39 @@ fun interface PushSender {
 /**
  * Sends Web Push notifications straight to the browser's push service (Google's for Chrome and
  * Android, Apple's for Safari and iOS home-screen apps, Mozilla's for Firefox, Microsoft's for Edge).
+ *
+ * Follows Apple's requirements, which are the strictest ("Sending web push notifications in web apps
+ * and browsers"): TTL and Urgency headers, aes128gcm, a VAPID JWT whose `sub` is a URL or mailto:,
+ * whose `aud` is the push service's origin and that expires within a day, reused for an hour
+ * rather than signed per request, and a payload of at most 4 KB.
  */
 class HttpPushSender(
     private val keys: VapidKeys,
     private val subject: String,
     private val client: HttpClient = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build(),
+    private val log: Logger? = null,
+    private val clock: Clock = Clock.systemUTC(),
 ) : PushSender {
+    init {
+        // Apple rejects a JWT whose subject isn't a URL or mailto: (BadJwtToken).
+        require(subject.startsWith("mailto:") || subject.startsWith("https://")) {
+            "push.subject (PUSH_SUBJECT) must be a mailto: or https: URL, not \"$subject\""
+        }
+    }
+
+    private class CachedJwt(val header: String, val signedAt: Instant)
+
+    /** The Authorization header per push service origin. Apple asks for at most one new JWT an hour. */
+    private val jwts = ConcurrentHashMap<String, CachedJwt>()
+
+    internal fun authorizationFor(endpoint: String): String {
+        val now = clock.instant()
+        return jwts.compute(pushServiceOrigin(endpoint)) { _, cached ->
+            if (cached != null && cached.signedAt.plus(JWT_REUSE) > now) cached
+            else CachedJwt(vapidAuthorization(endpoint, keys, subject, now), now)
+        }!!.header
+    }
+
     override suspend fun send(subscription: PushSubscription, payload: ByteArray): PushOutcome {
         val body = encryptPushMessage(
             plaintext = payload,
@@ -40,7 +71,7 @@ class HttpPushSender(
         )
         val request = HttpRequest.newBuilder(URI(subscription.endpoint))
             .timeout(Duration.ofSeconds(10))
-            .header("Authorization", vapidAuthorization(subscription.endpoint, keys, subject))
+            .header("Authorization", authorizationFor(subscription.endpoint))
             .header("Content-Encoding", "aes128gcm")
             .header("Content-Type", "application/octet-stream")
             // Results stay interesting for a while: keep trying a phone that's off for up to a week.
@@ -48,12 +79,25 @@ class HttpPushSender(
             .header("Urgency", "normal")
             .POST(HttpRequest.BodyPublishers.ofByteArray(body))
             .build()
-        val status = client.sendAsync(request, HttpResponse.BodyHandlers.discarding()).await().statusCode()
-        return when (status) {
-            in 200..299 -> PushOutcome.Delivered
-            404, 410 -> PushOutcome.Gone
+        val response = client.sendAsync(request, HttpResponse.BodyHandlers.ofString()).await()
+        val status = response.statusCode()
+        val host = URI(subscription.endpoint).host
+        val outcome = when {
+            status in 200..299 -> PushOutcome.Delivered
+            status == 410 -> PushOutcome.Gone
+            // Apple uses 404 for a bad request path; Google and Mozilla for an expired subscription.
+            status == 404 && !host.endsWith("push.apple.com") -> PushOutcome.Gone
             else -> PushOutcome.Failed
         }
+        if (outcome == PushOutcome.Failed) {
+            // Apple, Google and Mozilla explain failures in the body, e.g. {"reason":"BadJwtToken"}.
+            log?.warn("Push to $host failed with HTTP $status: ${response.body().take(300)}")
+        }
+        return outcome
+    }
+
+    private companion object {
+        val JWT_REUSE: Duration = Duration.ofHours(1)
     }
 }
 
