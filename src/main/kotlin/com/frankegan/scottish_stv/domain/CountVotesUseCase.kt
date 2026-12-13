@@ -48,9 +48,9 @@ class CountVotesUseCase(
         val election = closeElection.closeIfDue(electionsDataSource.getElectionOrNotFound(electionId))
         val seats = numWinners ?: election.numWinners
         val allVoters = getVoters(electionId)
-        // Results are public, so an invite-only election never lists who voted, not even to its
-        // administrators (they see that on their list of invites). Only the number is shared.
-        val voters = if (election.isPrivate) emptyList() else allVoters
+        // Results are public, so an election that hides its voters never lists them, not even to
+        // its administrators (they see which invites were used on their list). Only the number is shared.
+        val voters = if (election.showVoters) allVoters else emptyList()
         if (election.isOpen) {
             return@runCatching ElectionsWinnersResponse(
                 election = election,

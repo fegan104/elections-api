@@ -63,10 +63,14 @@ class PrivateElectionsTest {
 
     private val JsonElement.obj get() = jsonObject
 
-    /** Creates an election as [admin], invite-only unless [isPrivate] is false, and returns its id and candidate ids by name. */
+    /**
+     * Creates an election as [admin], invite-only unless [isPrivate] is false, and returns its id and
+     * candidate ids by name. [showVoters] null leaves it out, as older clients do.
+     */
     private suspend fun ApplicationTestBuilder.createElection(
         admin: String,
         isPrivate: Boolean = true,
+        showVoters: Boolean? = null,
     ): Pair<String, Map<String, String>> {
         val response = client.post("/api/v1/elections/create") {
             signedInAs(admin)
@@ -74,7 +78,8 @@ class PrivateElectionsTest {
             // Exactly what the web app's create form sends.
             setBody(
                 """{"name":"Board","candidates":[{"name":"Ada","description":null},{"name":"Grace","description":null}],""" +
-                    """"numWinners":1,"closesAt":null,"isPrivate":$isPrivate}"""
+                    """"numWinners":1,"closesAt":null,"isPrivate":$isPrivate""" +
+                    (if (showVoters == null) "}" else ""","showVoters":$showVoters}""")
             )
         }
         assertEquals(HttpStatusCode.Created, response.status, response.bodyAsText())
@@ -131,60 +136,119 @@ class PrivateElectionsTest {
         assertEquals(listOf("Grace"), winners.map { it.obj.getValue("candidate").obj.getValue("name").jsonPrimitive.content })
     }
 
-    @Test
-    fun `results of a private election never name who voted`() = testApplication {
-        app()
-        val (electionId, ids) = createElection("hidden-admin:Admin")
+    /** Makes [labels] invites and votes with each of them. */
+    private suspend fun ApplicationTestBuilder.voteAsGuests(admin: String, electionId: String, candidateId: String, vararg labels: String) {
         val created = client.post("/api/v1/elections/guest-voters?electionId=$electionId") {
-            signedInAs("hidden-admin:Admin")
+            signedInAs(admin)
             contentType(ContentType.Application.Json)
-            setBody("""{"labels":["Ada Lovelace","Grace Hopper"],"invitees":[],"count":0}""")
+            setBody("""{"labels":${labels.joinToString(",", "[", "]") { "\"$it\"" }},"invitees":[],"count":0}""")
         }
         assertEquals(HttpStatusCode.Created, created.status, created.bodyAsText())
         for (code in created.json().jsonArray.map { it.obj.getValue("code").jsonPrimitive.content }) {
             val vote = client.post("/api/v1/elections/guest-vote?electionId=$electionId&code=$code") {
                 contentType(ContentType.Application.Json)
-                setBody(ballot(ids.getValue("Ada")))
+                setBody(ballot(candidateId))
             }
             assertEquals(HttpStatusCode.OK, vote.status, vote.bodyAsText())
         }
-
-        fun assertNoNames(body: String) {
-            val json = Json.parseToJsonElement(body).obj
-            assertEquals(emptyList(), json.getValue("voters").jsonArray.toList(), body)
-            assertEquals(2, json.getValue("voterCount").jsonPrimitive.int, body)
-            assertFalse("Ada Lovelace" in body || "Grace Hopper" in body, body)
-        }
-
-        // While open: to anyone, and to the administrator too (they see who voted on their invites).
-        assertNoNames(client.get("/api/v1/elections/results?electionId=$electionId").bodyAsText())
-        assertNoNames(client.get("/api/v1/elections/results?electionId=$electionId") { signedInAs("hidden-admin:Admin") }.bodyAsText())
-
-        // Closing returns the results, and so does every later (publicly cached) read.
-        val closed = client.post("/api/v1/elections/close?electionId=$electionId") { signedInAs("hidden-admin:Admin") }
-        assertEquals(HttpStatusCode.OK, closed.status, closed.bodyAsText())
-        assertNoNames(closed.bodyAsText())
-        assertNoNames(client.get("/api/v1/elections/results?electionId=$electionId").bodyAsText())
-        assertFalse("Ada Lovelace" in client.get("/api/v1/elections/$electionId").bodyAsText())
-
-        // The administrator still sees who voted on their own list of invites.
-        val invites = client.get("/api/v1/elections/guest-voters?electionId=$electionId") { signedInAs("hidden-admin:Admin") }
-        assertEquals(listOf(true, true), invites.json().jsonArray.map { it.obj.getValue("hasVoted").jsonPrimitive.boolean })
     }
 
     @Test
-    fun `results of a public election still list who voted`() = testApplication {
+    fun `an election that hides its voters never names them in results`() = testApplication {
         app()
-        val (electionId, ids) = createElection("listed-admin:Admin", isPrivate = false)
-        val vote = client.post("/api/v1/elections/vote?electionId=$electionId") {
-            signedInAs("listed-voter:Someone")
-            contentType(ContentType.Application.Json)
-            setBody(ballot(ids.getValue("Ada")))
+        // Public or invite-only, the setting works the same.
+        for ((index, isPrivate) in listOf(true, false).withIndex()) {
+            val admin = "hidden-admin-$index:Admin"
+            val (electionId, ids) = createElection(admin, isPrivate = isPrivate, showVoters = false)
+            assertEquals(false, client.get("/api/v1/elections/$electionId").json().obj.getValue("showVoters").jsonPrimitive.boolean)
+            voteAsGuests(admin, electionId, ids.getValue("Ada"), "Ada Lovelace", "Grace Hopper")
+            if (!isPrivate) {
+                val vote = client.post("/api/v1/elections/vote?electionId=$electionId") {
+                    signedInAs("hidden-voter-$index:Pat Example")
+                    contentType(ContentType.Application.Json)
+                    setBody(ballot(ids.getValue("Grace")))
+                }
+                assertEquals(HttpStatusCode.OK, vote.status, vote.bodyAsText())
+            }
+            val expectedCount = if (isPrivate) 2 else 3
+
+            fun assertNoNames(body: String) {
+                val json = Json.parseToJsonElement(body).obj
+                assertEquals(emptyList(), json.getValue("voters").jsonArray.toList(), body)
+                assertEquals(expectedCount, json.getValue("voterCount").jsonPrimitive.int, body)
+                assertFalse("Ada Lovelace" in body || "Grace Hopper" in body, body)
+            }
+
+            // While open: to anyone, and to the administrator too (they see who voted on their invites).
+            assertNoNames(client.get("/api/v1/elections/results?electionId=$electionId").bodyAsText())
+            assertNoNames(client.get("/api/v1/elections/results?electionId=$electionId") { signedInAs(admin) }.bodyAsText())
+
+            // Closing returns the results, and so does every later (publicly cached) read.
+            val closed = client.post("/api/v1/elections/close?electionId=$electionId") { signedInAs(admin) }
+            assertEquals(HttpStatusCode.OK, closed.status, closed.bodyAsText())
+            assertNoNames(closed.bodyAsText())
+            assertNoNames(client.get("/api/v1/elections/results?electionId=$electionId").bodyAsText())
+            assertFalse("Ada Lovelace" in client.get("/api/v1/elections/$electionId").bodyAsText())
+
+            // The administrator still sees which invites were used.
+            val invites = client.get("/api/v1/elections/guest-voters?electionId=$electionId") { signedInAs(admin) }
+            assertEquals(listOf(true, true), invites.json().jsonArray.map { it.obj.getValue("hasVoted").jsonPrimitive.boolean })
         }
-        assertEquals(HttpStatusCode.OK, vote.status, vote.bodyAsText())
+    }
+
+    @Test
+    fun `elections show their voters unless told not to, private ones included`() = testApplication {
+        app()
+        // An older client that doesn't send showVoters gets names listed, as before.
+        val (electionId, ids) = createElection("listed-admin:Admin", isPrivate = true)
+        assertEquals(true, client.get("/api/v1/elections/$electionId").json().obj.getValue("showVoters").jsonPrimitive.boolean)
+        voteAsGuests("listed-admin:Admin", electionId, ids.getValue("Ada"), "Ada Lovelace")
 
         val results = client.get("/api/v1/elections/results?electionId=$electionId").json().obj
-        assertEquals(1, results.getValue("voters").jsonArray.size)
+        assertEquals(listOf("Ada Lovelace"), results.getValue("voters").jsonArray.map { it.obj.getValue("name").jsonPrimitive.content })
+        assertEquals(1, results.getValue("voterCount").jsonPrimitive.int)
+    }
+
+    @Test
+    fun `voters can be hidden at any time but only shown before the first ballot`() = testApplication {
+        app()
+        val (electionId, ids) = createElection("toggle-admin:Admin", isPrivate = true, showVoters = false)
+        fun editBody(showVoters: Boolean) =
+            """{"name":"Board","candidates":[{"id":"${ids.getValue("Ada")}","name":"Ada","description":null},""" +
+                """{"id":"${ids.getValue("Grace")}","name":"Grace","description":null}],""" +
+                """"numWinners":1,"closesAt":null,"isPrivate":true,"showVoters":$showVoters}"""
+        suspend fun edit(showVoters: Boolean) = client.post("/api/v1/elections/edit?electionId=$electionId") {
+            signedInAs("toggle-admin:Admin")
+            contentType(ContentType.Application.Json)
+            setBody(editBody(showVoters))
+        }
+
+        // Before anyone votes, either way.
+        assertEquals(true, edit(showVoters = true).json().obj.getValue("showVoters").jsonPrimitive.boolean)
+        assertEquals(false, edit(showVoters = false).json().obj.getValue("showVoters").jsonPrimitive.boolean)
+
+        voteAsGuests("toggle-admin:Admin", electionId, ids.getValue("Ada"), "Ada Lovelace")
+
+        // People voted expecting their names to stay hidden, so they can't be shown now.
+        val tooLate = edit(showVoters = true)
+        assertEquals(HttpStatusCode.Conflict, tooLate.status, tooLate.bodyAsText())
+        assertEquals(false, client.get("/api/v1/elections/$electionId").json().obj.getValue("showVoters").jsonPrimitive.boolean)
+
+        // An election that showed names can still hide them after votes are in.
+        val (shown, shownIds) = createElection("toggle-admin-2:Admin", isPrivate = true, showVoters = true)
+        voteAsGuests("toggle-admin-2:Admin", shown, shownIds.getValue("Ada"), "Grace Hopper")
+        val hidden = client.post("/api/v1/elections/edit?electionId=$shown") {
+            signedInAs("toggle-admin-2:Admin")
+            contentType(ContentType.Application.Json)
+            setBody(
+                """{"name":"Board","candidates":[{"id":"${shownIds.getValue("Ada")}","name":"Ada","description":null},""" +
+                    """{"id":"${shownIds.getValue("Grace")}","name":"Grace","description":null}],""" +
+                    """"numWinners":1,"closesAt":null,"isPrivate":true,"showVoters":false}"""
+            )
+        }
+        assertEquals(HttpStatusCode.OK, hidden.status, hidden.bodyAsText())
+        val results = client.get("/api/v1/elections/results?electionId=$shown").json().obj
+        assertEquals(0, results.getValue("voters").jsonArray.size)
         assertEquals(1, results.getValue("voterCount").jsonPrimitive.int)
     }
 

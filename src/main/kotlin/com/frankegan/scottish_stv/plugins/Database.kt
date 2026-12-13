@@ -82,6 +82,8 @@ internal val ADDED_COLUMNS = listOf(
     "ALTER TABLE Candidates ADD COLUMN IF NOT EXISTS description varchar",
     // Invite-only elections, where only guest links can vote. Existing elections stay open to all.
     "ALTER TABLE Elections ADD COLUMN IF NOT EXISTS isPrivate boolean NOT NULL DEFAULT FALSE",
+    // Whether results name who voted. Existing elections keep listing them, as they always did.
+    "ALTER TABLE Elections ADD COLUMN IF NOT EXISTS showVoters boolean NOT NULL DEFAULT TRUE",
 )
 
 /** Adds any column in [ADDED_COLUMNS] that an existing database doesn't have yet. */

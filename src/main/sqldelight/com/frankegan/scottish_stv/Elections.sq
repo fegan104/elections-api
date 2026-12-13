@@ -11,7 +11,10 @@ CREATE TABLE IF NOT EXISTS Elections (
   closesAt TIMESTAMPTZ,
   -- Invite-only: only guest links can vote, never signed-in accounts. Existing databases get this
   -- column from ADDED_COLUMNS in plugins/Database.kt.
-  isPrivate boolean NOT NULL DEFAULT FALSE
+  isPrivate boolean NOT NULL DEFAULT FALSE,
+  -- Whether the results list who voted (names), or only how many. Existing databases get this
+  -- column from ADDED_COLUMNS in plugins/Database.kt.
+  showVoters boolean NOT NULL DEFAULT TRUE
 );
 
 getElectionById:
@@ -23,6 +26,7 @@ SELECT
     Elections.numWinners AS numWinners,
     Elections.closesAt AS closesAt,
     Elections.isPrivate AS isPrivate,
+    Elections.showVoters AS showVoters,
     Administrators.userId AS administratorUserId,
     Voters.userId AS voterUserId,
     Candidates.id AS candidateId,
@@ -44,6 +48,7 @@ SELECT
     Elections.numWinners AS numWinners,
     Elections.closesAt AS closesAt,
     Elections.isPrivate AS isPrivate,
+    Elections.showVoters AS showVoters,
     Administrators.userId AS administratorUserId,
     Voters.userId AS voterUserId,
     Candidates.id AS candidateId,
@@ -58,14 +63,14 @@ WHERE Administrators.userId = :userId
 ORDER BY Elections.isOpen DESC, Elections.createdAt DESC;
 
 insertElection:
-INSERT INTO Elections (id, name, isOpen, numWinners, closesAt, isPrivate) VALUES (?, ?, ?, ?, ?, ?);
+INSERT INTO Elections (id, name, isOpen, numWinners, closesAt, isPrivate, showVoters) VALUES (?, ?, ?, ?, ?, ?, ?);
 
 -- Only flips an open election, so of two callers closing at once exactly one sees a row changed.
 closeElection:
 UPDATE Elections SET isOpen = FALSE WHERE id = :electionId AND isOpen = TRUE;
 
 updateElection:
-UPDATE Elections SET name = :name, numWinners = :numWinners, closesAt = :closesAt, isPrivate = :isPrivate WHERE id = :electionId;
+UPDATE Elections SET name = :name, numWinners = :numWinners, closesAt = :closesAt, isPrivate = :isPrivate, showVoters = :showVoters WHERE id = :electionId;
 
 getElectionsDueToClose:
 SELECT id FROM Elections WHERE isOpen = TRUE AND closesAt IS NOT NULL AND closesAt <= :now;

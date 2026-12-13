@@ -392,5 +392,6 @@ internal fun newElection(request: CreateElectionRequest, administrator: UserId, 
         numWinners = details.numWinners,
         closesAt = details.closesAt,
         isPrivate = request.isPrivate,
+        showVoters = request.showVoters,
     )
 }

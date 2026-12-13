@@ -43,6 +43,11 @@ data class Election(
      * included, so an administrator who wants to vote makes a link for themselves.
      */
     val isPrivate: Boolean = false,
+    /**
+     * Whether the results list who voted. When false they only say how many voted, to everyone,
+     * administrators included (who still see which invites were used).
+     */
+    val showVoters: Boolean = true,
 ) {
     /** Whether the election is still marked open but its end time has passed, so it should be closed now. */
     fun isDueToClose(now: Instant = Instant.now()): Boolean =

@@ -161,6 +161,7 @@ object MockElectionsDataSource : ElectionsDataSource {
         numWinners: Int,
         closesAt: java.time.Instant?,
         isPrivate: Boolean,
+        showVoters: Boolean,
         candidates: List<ElectionCandidate>,
         detailsChanged: Boolean,
     ): Result<Unit> = TODO("Not yet implemented")
