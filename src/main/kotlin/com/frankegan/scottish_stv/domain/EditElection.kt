@@ -45,8 +45,11 @@ class EditElection(
             )
         }
         val isPrivate = request.isPrivate ?: election.isPrivate
+        val showVoters = request.showVoters ?: election.showVoters
         val detailsChanged = details.name != election.name ||
             isPrivate != election.isPrivate ||
+            // Hiding voters is always allowed; showing them is locked once anyone has voted.
+            (showVoters && !election.showVoters) ||
             details.numWinners != election.numWinners ||
             candidates.toSet() != election.candidates
 
@@ -56,6 +59,7 @@ class EditElection(
             numWinners = details.numWinners,
             closesAt = details.closesAt,
             isPrivate = isPrivate,
+            showVoters = showVoters,
             candidates = candidates,
             detailsChanged = detailsChanged,
         ).getOrThrow()

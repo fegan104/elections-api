@@ -365,7 +365,7 @@ class PostgresDatabaseTest {
         val ken = ElectionCandidate(electionId = electionId, name = "Ken")
         val closesAt = Instant.now().plusSeconds(3600).truncatedTo(ChronoUnit.MILLIS)
         electionsDataSource.updateElection(
-            electionId, name = "Board", numWinners = 2, closesAt = closesAt, isPrivate = false,
+            electionId, name = "Board", numWinners = 2, closesAt = closesAt, isPrivate = false, showVoters = true,
             candidates = listOf(ada, grace, ken), detailsChanged = true,
         ).getOrThrow()
         val edited = electionsDataSource.getElectionById(electionId).getOrThrow()
@@ -378,21 +378,21 @@ class PostgresDatabaseTest {
             electionId, admin.id, Ballot(rankings = listOf(BallotRanking(candidateId = ada.id, rank = 1)))
         ).getOrThrow()
         val afterVote = electionsDataSource.updateElection(
-            electionId, name = "Board 2", numWinners = 2, closesAt = closesAt, isPrivate = false,
+            electionId, name = "Board 2", numWinners = 2, closesAt = closesAt, isPrivate = false, showVoters = true,
             candidates = listOf(ada, grace, ken), detailsChanged = true,
         )
         assertIs<ElectionHasVotes>(afterVote.exceptionOrNull())
         assertEquals("Board", electionsDataSource.getElectionById(electionId).getOrThrow().name)
         // The end time can still move.
         electionsDataSource.updateElection(
-            electionId, name = "Board", numWinners = 2, closesAt = null, isPrivate = false,
+            electionId, name = "Board", numWinners = 2, closesAt = null, isPrivate = false, showVoters = true,
             candidates = listOf(ada, grace, ken), detailsChanged = false,
         ).getOrThrow()
         assertEquals(null, electionsDataSource.getElectionById(electionId).getOrThrow().closesAt)
 
         electionsDataSource.closeElection(electionId)
         val closed = electionsDataSource.updateElection(
-            electionId, name = "Board", numWinners = 2, closesAt = null, isPrivate = false,
+            electionId, name = "Board", numWinners = 2, closesAt = null, isPrivate = false, showVoters = true,
             candidates = listOf(ada, grace, ken), detailsChanged = false,
         )
         assertIs<ElectionClosed>(closed.exceptionOrNull())

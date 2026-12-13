@@ -47,17 +47,22 @@ class CountVotesUseCase(
         require(numWinners == null || numWinners >= 1) { "numWinners must be at least 1" }
         val election = closeElection.closeIfDue(electionsDataSource.getElectionOrNotFound(electionId))
         val seats = numWinners ?: election.numWinners
-        val voters = getVoters(electionId)
+        val allVoters = getVoters(electionId)
+        // Results are public, so an election that hides its voters never lists them, not even to
+        // its administrators (they see which invites were used on their list). Only the number is shared.
+        val voters = if (election.showVoters) allVoters else emptyList()
         if (election.isOpen) {
             return@runCatching ElectionsWinnersResponse(
                 election = election,
                 voters = voters,
+                voterCount = allVoters.size,
             )
         }
 
         ElectionsWinnersResponse(
             election = election,
             voters = voters,
+            voterCount = allVoters.size,
             voteCountingResponse = storedOrNewCount(election, seats),
         )
     }

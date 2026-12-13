@@ -69,6 +69,7 @@ class SqlDelightElectionsDataSource(private val database: Database) : ElectionsD
                     numWinners = row.numWinners,
                     closesAt = row.closesAt?.toInstant(),
                     isPrivate = row.isPrivate,
+                    showVoters = row.showVoters,
                     administrators = setOf(UserId(row.administratorUserId)),
                     voters = row.voterUserId?.let { setOf(UserId(it)) }.orEmpty(),
                     candidates = setOf(
@@ -97,6 +98,7 @@ class SqlDelightElectionsDataSource(private val database: Database) : ElectionsD
                     numWinners = row.numWinners,
                     closesAt = row.closesAt?.toInstant(),
                     isPrivate = row.isPrivate,
+                    showVoters = row.showVoters,
                     administrators = setOf(UserId(row.administratorUserId)),
                     voters = row.voterUserId?.let { setOf(UserId(it)) }.orEmpty(),
                     candidates = setOf(
@@ -135,6 +137,7 @@ class SqlDelightElectionsDataSource(private val database: Database) : ElectionsD
                     numWinners = election.numWinners,
                     closesAt = election.closesAt?.toOffsetDateTime(),
                     isPrivate = election.isPrivate,
+                    showVoters = election.showVoters,
                 )
 
                 for (candidate in election.candidates) {
@@ -177,6 +180,7 @@ class SqlDelightElectionsDataSource(private val database: Database) : ElectionsD
         numWinners: Int,
         closesAt: Instant?,
         isPrivate: Boolean,
+        showVoters: Boolean,
         candidates: List<ElectionCandidate>,
         detailsChanged: Boolean,
     ): Result<Unit> {
@@ -196,6 +200,7 @@ class SqlDelightElectionsDataSource(private val database: Database) : ElectionsD
                     numWinners = numWinners,
                     closesAt = closesAt?.toOffsetDateTime(),
                     isPrivate = isPrivate,
+                    showVoters = showVoters,
                     electionId = electionId.id,
                 )
                 if (!detailsChanged) return@transaction

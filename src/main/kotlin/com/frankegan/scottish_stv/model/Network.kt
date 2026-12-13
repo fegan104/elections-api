@@ -24,6 +24,8 @@ data class CreateElectionRequest(
     val closesAt: Instant? = null,
     /** Invite-only: only guest links can vote. Older clients don't send it, so it defaults to open. */
     val isPrivate: Boolean = false,
+    /** Whether the results list who voted. Older clients don't send it, so names are shown, as before. */
+    val showVoters: Boolean = true,
 )
 
 /**
@@ -40,6 +42,11 @@ data class EditElectionRequest(
     val closesAt: Instant? = null,
     /** Whether only guest links can vote. Like the candidates, locked once ballots are in. Null keeps it as is. */
     val isPrivate: Boolean? = null,
+    /**
+     * Whether the results list who voted. Can be turned off at any time, but only turned on before
+     * the first ballot, since people may have voted expecting their name to stay hidden. Null keeps it.
+     */
+    val showVoters: Boolean? = null,
 )
 
 /** A candidate as sent by a client creating or editing an election. */
@@ -157,7 +164,10 @@ data class VoteCountingResponse(
 @Serializable
 data class ElectionsWinnersResponse(
     val election: Election,
+    /** Who voted. Always empty when the election doesn't show voters ([Election.showVoters]). */
     val voters: List<User>,
+    /** How many people voted, whether or not the election shows who. */
+    val voterCount: Int = voters.size,
     val voteCountingResponse: VoteCountingResponse? = null,
 )
 /**
