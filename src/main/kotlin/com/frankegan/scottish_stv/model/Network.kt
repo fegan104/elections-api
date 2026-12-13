@@ -157,7 +157,10 @@ data class VoteCountingResponse(
 @Serializable
 data class ElectionsWinnersResponse(
     val election: Election,
+    /** Who voted. Always empty for an invite-only election, whose voters stay private. */
     val voters: List<User>,
+    /** How many people voted, including in an invite-only election. */
+    val voterCount: Int = voters.size,
     val voteCountingResponse: VoteCountingResponse? = null,
 )
 /**

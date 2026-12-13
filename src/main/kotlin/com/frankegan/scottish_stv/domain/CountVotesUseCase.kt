@@ -47,17 +47,22 @@ class CountVotesUseCase(
         require(numWinners == null || numWinners >= 1) { "numWinners must be at least 1" }
         val election = closeElection.closeIfDue(electionsDataSource.getElectionOrNotFound(electionId))
         val seats = numWinners ?: election.numWinners
-        val voters = getVoters(electionId)
+        val allVoters = getVoters(electionId)
+        // Results are public, so an invite-only election never lists who voted, not even to its
+        // administrators (they see that on their list of invites). Only the number is shared.
+        val voters = if (election.isPrivate) emptyList() else allVoters
         if (election.isOpen) {
             return@runCatching ElectionsWinnersResponse(
                 election = election,
                 voters = voters,
+                voterCount = allVoters.size,
             )
         }
 
         ElectionsWinnersResponse(
             election = election,
             voters = voters,
+            voterCount = allVoters.size,
             voteCountingResponse = storedOrNewCount(election, seats),
         )
     }

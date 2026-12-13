@@ -126,8 +126,66 @@ class PrivateElectionsTest {
         // Only the invite's ballot was counted.
         val results = client.post("/api/v1/elections/close?electionId=$electionId") { signedInAs("private-admin:Admin") }
         assertEquals(HttpStatusCode.OK, results.status, results.bodyAsText())
-        val voters = results.json().obj.getValue("voters").jsonArray
-        assertEquals(listOf(true), voters.map { it.obj.getValue("isGuest").jsonPrimitive.boolean })
+        assertEquals(1, results.json().obj.getValue("voterCount").jsonPrimitive.int)
+        val winners = results.json().obj.getValue("voteCountingResponse").obj.getValue("winners").jsonArray
+        assertEquals(listOf("Grace"), winners.map { it.obj.getValue("candidate").obj.getValue("name").jsonPrimitive.content })
+    }
+
+    @Test
+    fun `results of a private election never name who voted`() = testApplication {
+        app()
+        val (electionId, ids) = createElection("hidden-admin:Admin")
+        val created = client.post("/api/v1/elections/guest-voters?electionId=$electionId") {
+            signedInAs("hidden-admin:Admin")
+            contentType(ContentType.Application.Json)
+            setBody("""{"labels":["Ada Lovelace","Grace Hopper"],"invitees":[],"count":0}""")
+        }
+        assertEquals(HttpStatusCode.Created, created.status, created.bodyAsText())
+        for (code in created.json().jsonArray.map { it.obj.getValue("code").jsonPrimitive.content }) {
+            val vote = client.post("/api/v1/elections/guest-vote?electionId=$electionId&code=$code") {
+                contentType(ContentType.Application.Json)
+                setBody(ballot(ids.getValue("Ada")))
+            }
+            assertEquals(HttpStatusCode.OK, vote.status, vote.bodyAsText())
+        }
+
+        fun assertNoNames(body: String) {
+            val json = Json.parseToJsonElement(body).obj
+            assertEquals(emptyList(), json.getValue("voters").jsonArray.toList(), body)
+            assertEquals(2, json.getValue("voterCount").jsonPrimitive.int, body)
+            assertFalse("Ada Lovelace" in body || "Grace Hopper" in body, body)
+        }
+
+        // While open: to anyone, and to the administrator too (they see who voted on their invites).
+        assertNoNames(client.get("/api/v1/elections/results?electionId=$electionId").bodyAsText())
+        assertNoNames(client.get("/api/v1/elections/results?electionId=$electionId") { signedInAs("hidden-admin:Admin") }.bodyAsText())
+
+        // Closing returns the results, and so does every later (publicly cached) read.
+        val closed = client.post("/api/v1/elections/close?electionId=$electionId") { signedInAs("hidden-admin:Admin") }
+        assertEquals(HttpStatusCode.OK, closed.status, closed.bodyAsText())
+        assertNoNames(closed.bodyAsText())
+        assertNoNames(client.get("/api/v1/elections/results?electionId=$electionId").bodyAsText())
+        assertFalse("Ada Lovelace" in client.get("/api/v1/elections/$electionId").bodyAsText())
+
+        // The administrator still sees who voted on their own list of invites.
+        val invites = client.get("/api/v1/elections/guest-voters?electionId=$electionId") { signedInAs("hidden-admin:Admin") }
+        assertEquals(listOf(true, true), invites.json().jsonArray.map { it.obj.getValue("hasVoted").jsonPrimitive.boolean })
+    }
+
+    @Test
+    fun `results of a public election still list who voted`() = testApplication {
+        app()
+        val (electionId, ids) = createElection("listed-admin:Admin", isPrivate = false)
+        val vote = client.post("/api/v1/elections/vote?electionId=$electionId") {
+            signedInAs("listed-voter:Someone")
+            contentType(ContentType.Application.Json)
+            setBody(ballot(ids.getValue("Ada")))
+        }
+        assertEquals(HttpStatusCode.OK, vote.status, vote.bodyAsText())
+
+        val results = client.get("/api/v1/elections/results?electionId=$electionId").json().obj
+        assertEquals(1, results.getValue("voters").jsonArray.size)
+        assertEquals(1, results.getValue("voterCount").jsonPrimitive.int)
     }
 
     @Test
