@@ -14,7 +14,7 @@ fun ElectionError.httpStatus(): HttpStatusCode = when (this) {
     is EmailNotConfigured -> HttpStatusCode.ServiceUnavailable
     is ElectionNotFound, is GuestVoterNotFound -> HttpStatusCode.NotFound
     is NotSignedIn -> HttpStatusCode.Unauthorized
-    is NotAdministrator -> HttpStatusCode.Forbidden
+    is NotAdministrator, is InviteOnly -> HttpStatusCode.Forbidden
     is ElectionClosed, is AlreadyVoted, is GuestVoterUsed, is ElectionHasVotes -> HttpStatusCode.Conflict
 }
 

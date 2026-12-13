@@ -5,8 +5,9 @@ import com.frankegan.scottish_stv.model.*
 import java.time.Instant
 
 /**
- * Lets an administrator fix an open election. The name, candidates, descriptions and seats can
- * change until the first ballot is in; the end time can change for as long as it's open.
+ * Lets an administrator fix an open election. The name, candidates, descriptions, seats and
+ * whether it's invite-only can change until the first ballot is in; the end time can change for
+ * as long as it's open.
  */
 class EditElection(
     private val electionsDataSource: ElectionsDataSource,
@@ -43,7 +44,9 @@ class EditElection(
                 description = candidate.description,
             )
         }
+        val isPrivate = request.isPrivate ?: election.isPrivate
         val detailsChanged = details.name != election.name ||
+            isPrivate != election.isPrivate ||
             details.numWinners != election.numWinners ||
             candidates.toSet() != election.candidates
 
@@ -52,6 +55,7 @@ class EditElection(
             name = details.name,
             numWinners = details.numWinners,
             closesAt = details.closesAt,
+            isPrivate = isPrivate,
             candidates = candidates,
             detailsChanged = detailsChanged,
         ).getOrThrow()

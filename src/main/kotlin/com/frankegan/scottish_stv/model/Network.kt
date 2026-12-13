@@ -22,6 +22,8 @@ data class CreateElectionRequest(
     /** When the election closes itself, in milliseconds since the epoch, or null to close it by hand. */
     @Serializable(with = InstantSerializer::class)
     val closesAt: Instant? = null,
+    /** Invite-only: only guest links can vote. Older clients don't send it, so it defaults to open. */
+    val isPrivate: Boolean = false,
 )
 
 /**
@@ -36,6 +38,8 @@ data class EditElectionRequest(
     val numWinners: Int,
     @Serializable(with = InstantSerializer::class)
     val closesAt: Instant? = null,
+    /** Whether only guest links can vote. Like the candidates, locked once ballots are in. Null keeps it as is. */
+    val isPrivate: Boolean? = null,
 )
 
 /** A candidate as sent by a client creating or editing an election. */

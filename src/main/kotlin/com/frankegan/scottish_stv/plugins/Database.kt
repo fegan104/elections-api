@@ -80,6 +80,8 @@ internal val ADDED_COLUMNS = listOf(
     "ALTER TABLE Elections ADD COLUMN IF NOT EXISTS closesAt TIMESTAMPTZ",
     // A short blurb or link for each candidate.
     "ALTER TABLE Candidates ADD COLUMN IF NOT EXISTS description varchar",
+    // Invite-only elections, where only guest links can vote. Existing elections stay open to all.
+    "ALTER TABLE Elections ADD COLUMN IF NOT EXISTS isPrivate boolean NOT NULL DEFAULT FALSE",
 )
 
 /** Adds any column in [ADDED_COLUMNS] that an existing database doesn't have yet. */
