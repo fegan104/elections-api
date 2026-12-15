@@ -89,6 +89,9 @@ class InMemoryElectionsDataSource : ElectionsDataSource {
     override suspend fun getElectionsDueToClose(now: java.time.Instant): Result<List<ElectionId>> =
         Result.success(elections.values.filter { it.isDueToClose(now) }.map { it.id })
 
+    override suspend fun getOpenElectionsWithEndTime(): Result<List<ElectionId>> =
+        Result.success(elections.values.filter { it.isOpen && it.closesAt != null }.map { it.id })
+
     override suspend fun updateElection(
         electionId: ElectionId,
         name: String,

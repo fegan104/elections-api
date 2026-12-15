@@ -174,6 +174,14 @@ class SqlDelightElectionsDataSource(private val database: Database) : ElectionsD
         }
     }
 
+    override suspend fun getOpenElectionsWithEndTime(): Result<List<ElectionId>> {
+        return runQuery {
+            database.electionsQueries.getOpenElectionsWithEndTime()
+                .executeAsList()
+                .map { ElectionId(it) }
+        }
+    }
+
     override suspend fun updateElection(
         electionId: ElectionId,
         name: String,

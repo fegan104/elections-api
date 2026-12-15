@@ -10,6 +10,7 @@ import com.frankegan.scottish_stv.push.HttpPushSender
 import com.frankegan.scottish_stv.push.ResultsNotifier
 import io.ktor.server.application.*
 import io.ktor.server.netty.*
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 
 fun main(args: Array<String>) = EngineMain.main(args)
@@ -50,6 +51,7 @@ fun Application.module() {
         log.warn("SCHEDULER_SECRET, CLOSE_TASKS_QUEUE or API_URL isn't set, so elections close only when someone opens them")
         null
     }
+    val scheduleClose = ScheduleElectionClose(electionsDataSource, queue, closeElection, countVotes)
     configureRouting(
         routePrefix = "/api/v1",
         electionsDataSource = electionsDataSource,
@@ -60,7 +62,13 @@ fun Application.module() {
         schedulerSecret = schedulerSecret,
         closeElection = closeElection,
         countVotes = countVotes,
-        scheduleClose = ScheduleElectionClose(electionsDataSource, queue, closeElection, countVotes),
+        scheduleClose = scheduleClose,
     )
     configureCors()
+    // In the background, so startup doesn't wait on Cloud Tasks.
+    if (queue != null) launch {
+        runCatching { scheduleClose.scheduleAll() }
+            .onSuccess { log.info("Checked close tasks for $it open elections with an end time") }
+            .onFailure { log.error("Couldn't check close tasks at startup", it) }
+    }
 }

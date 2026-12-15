@@ -184,13 +184,69 @@ class ScheduledCloseTaskTest {
         app(InMemoryElectionsDataSource(), queue)
         val end = now.plus(Duration.ofDays(45))
         val election = create(end)
-        assertEquals(now.plus(Duration.ofDays(29)), queue.tasks.single().at)
+        // The end time less one 29-day step, so it's the same whenever it's asked for.
+        assertEquals(end.plusSeconds(2).minus(Duration.ofDays(29)), queue.tasks.single().at)
 
         now = queue.tasks.single().at
         assertEquals(0, runTask(election.id).json().int("closed"))
         assertEquals(end.plusSeconds(2), queue.tasks.last().at)
         assertEquals(2, queue.tasks.size)
     }
+
+    @Test
+    fun `scheduling a far-off end time again later asks for the same task, so tasks don't pile up`() = testApplication {
+        val dataSource = InMemoryElectionsDataSource()
+        val queue = FakeQueue()
+        app(dataSource, queue)
+        val election = create(now.plus(Duration.ofDays(100)))
+        val scheduler = ScheduleElectionClose(dataSource, queue, closeElectionFor(dataSource), countVotesFor(dataSource), clock = { now })
+        now = now.plus(Duration.ofHours(5))
+        scheduler.scheduleAll()
+        now = now.plus(Duration.ofDays(3))
+        scheduler.scheduleAll()
+        assertEquals(1, queue.tasks.size)
+        assertEquals(electionId(election), queue.tasks.single().electionId)
+        assertTrue(queue.tasks.single().at.isBefore(now.plus(Duration.ofDays(29))))
+    }
+
+    // Regression: elections whose end time was set while the queue wasn't configured never got a
+    // task, so they only closed when someone opened them.
+    @Test
+    fun `at startup every open election with an end time gets its task, including ones already past due`() = testApplication {
+        val dataSource = InMemoryElectionsDataSource()
+        app(dataSource, queue = null)
+        val later = create(inOneHour)
+        val overdue = create(now.plusSeconds(60))
+        create(closesAt = null)
+        val closedByHand = create(inOneHour)
+        client.post("/api/v1/elections/close?electionId=${closedByHand.id}") { signedInAs(ADMIN) }
+        now = now.plusSeconds(600) // `overdue` is past its end time, and nobody has opened it.
+
+        val queue = FakeQueue()
+        val scheduler = ScheduleElectionClose(dataSource, queue, closeElectionFor(dataSource), countVotesFor(dataSource), clock = { now })
+        assertEquals(2, scheduler.scheduleAll())
+        assertEquals(setOf(electionId(later), electionId(overdue)), queue.tasks.map { it.electionId }.toSet())
+        val overdueTask = queue.tasks.single { it.electionId == electionId(overdue) }
+        assertFalse(overdueTask.at.isAfter(now), "a past-due election's task runs at once")
+
+        // The overdue task closes it, and running startup again makes no new tasks.
+        assertEquals(1, scheduler.runTask(electionId(overdue)).closed)
+        scheduler.scheduleAll()
+        assertEquals(2, queue.tasks.size)
+    }
+
+    @Test
+    fun `without a queue, startup schedules nothing`() = runTest {
+        val dataSource = InMemoryElectionsDataSource()
+        val scheduler = ScheduleElectionClose(dataSource, null, closeElectionFor(dataSource), countVotesFor(dataSource), clock = { now })
+        assertEquals(0, scheduler.scheduleAll())
+    }
+
+    private fun closeElectionFor(dataSource: ElectionsDataSource) =
+        CloseElection(dataSource, ElectionClosedListener { closed += it }, clock = { now })
+
+    private fun countVotesFor(dataSource: ElectionsDataSource) =
+        CountVotesUseCase(dataSource, NoOpAuthenticationDataSource, closeElectionFor(dataSource))
 
     @Test
     fun `a task for an election closed by hand, or deleted, does nothing`() = testApplication {

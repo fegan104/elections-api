@@ -27,6 +27,9 @@ interface ElectionsDataSource {
     /** Open elections whose end time is at or before [now]. */
     suspend fun getElectionsDueToClose(now: Instant): Result<List<ElectionId>>
 
+    /** Open elections that have an end time, due or not. */
+    suspend fun getOpenElectionsWithEndTime(): Result<List<ElectionId>>
+
     /**
      * Saves an open election's new name, seats, end time and candidates in one transaction.
      * [candidates] is the full new list: existing candidates (matched by id) are updated, missing

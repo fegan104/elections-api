@@ -75,6 +75,9 @@ UPDATE Elections SET name = :name, numWinners = :numWinners, closesAt = :closesA
 getElectionsDueToClose:
 SELECT id FROM Elections WHERE isOpen = TRUE AND closesAt IS NOT NULL AND closesAt <= :now;
 
+getOpenElectionsWithEndTime:
+SELECT id FROM Elections WHERE isOpen = TRUE AND closesAt IS NOT NULL;
+
 deleteElection:
 DELETE FROM Elections WHERE id = :electionId;
 

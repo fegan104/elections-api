@@ -338,6 +338,7 @@ class PostgresDatabaseTest {
         }
         assertTrue(dueId in electionsDataSource.getElectionsDueToClose(now).getOrThrow())
         assertTrue(laterId !in electionsDataSource.getElectionsDueToClose(now).getOrThrow())
+        assertTrue(electionsDataSource.getOpenElectionsWithEndTime().getOrThrow().containsAll(listOf(dueId, laterId)))
 
         // A ballot after the end time is refused by the database too, even before anything closed it.
         val voteResult = electionsDataSource.saveRankVoteBallot(dueId, admin.id, Ballot(rankings = emptyList()))
@@ -346,6 +347,7 @@ class PostgresDatabaseTest {
         assertTrue(electionsDataSource.closeElection(dueId))
         assertEquals(false, electionsDataSource.closeElection(dueId))
         assertTrue(dueId !in electionsDataSource.getElectionsDueToClose(now).getOrThrow())
+        assertTrue(dueId !in electionsDataSource.getOpenElectionsWithEndTime().getOrThrow())
         tearDownElection(electionsDataSource, dueId, admin.id)
         electionsDataSource.deleteElection(laterId)
     }
