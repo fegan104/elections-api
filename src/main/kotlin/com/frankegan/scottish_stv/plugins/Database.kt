@@ -84,6 +84,8 @@ internal val ADDED_COLUMNS = listOf(
     "ALTER TABLE Elections ADD COLUMN IF NOT EXISTS isPrivate boolean NOT NULL DEFAULT FALSE",
     // Whether results name who voted. Existing elections keep listing them, as they always did.
     "ALTER TABLE Elections ADD COLUMN IF NOT EXISTS showVoters boolean NOT NULL DEFAULT TRUE",
+    // Archived elections are hidden from the elections list. Existing elections start unarchived.
+    "ALTER TABLE Elections ADD COLUMN IF NOT EXISTS isArchived boolean NOT NULL DEFAULT FALSE",
 )
 
 /** Adds any column in [ADDED_COLUMNS] that an existing database doesn't have yet. */

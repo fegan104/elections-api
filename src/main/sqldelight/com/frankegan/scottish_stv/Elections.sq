@@ -14,7 +14,11 @@ CREATE TABLE IF NOT EXISTS Elections (
   isPrivate boolean NOT NULL DEFAULT FALSE,
   -- Whether the results list who voted (names), or only how many. Existing databases get this
   -- column from ADDED_COLUMNS in plugins/Database.kt.
-  showVoters boolean NOT NULL DEFAULT TRUE
+  showVoters boolean NOT NULL DEFAULT TRUE,
+  -- Archived elections are hidden from their administrators' elections list by default. They
+  -- still work as usual (voting, results). Existing databases get this column from ADDED_COLUMNS
+  -- in plugins/Database.kt.
+  isArchived boolean NOT NULL DEFAULT FALSE
 );
 
 getElectionById:
@@ -27,6 +31,7 @@ SELECT
     Elections.closesAt AS closesAt,
     Elections.isPrivate AS isPrivate,
     Elections.showVoters AS showVoters,
+    Elections.isArchived AS isArchived,
     Administrators.userId AS administratorUserId,
     Voters.userId AS voterUserId,
     Candidates.id AS candidateId,
@@ -49,6 +54,7 @@ SELECT
     Elections.closesAt AS closesAt,
     Elections.isPrivate AS isPrivate,
     Elections.showVoters AS showVoters,
+    Elections.isArchived AS isArchived,
     Administrators.userId AS administratorUserId,
     Voters.userId AS voterUserId,
     Candidates.id AS candidateId,
@@ -71,6 +77,9 @@ UPDATE Elections SET isOpen = FALSE WHERE id = :electionId AND isOpen = TRUE;
 
 updateElection:
 UPDATE Elections SET name = :name, numWinners = :numWinners, closesAt = :closesAt, isPrivate = :isPrivate, showVoters = :showVoters WHERE id = :electionId;
+
+setElectionArchived:
+UPDATE Elections SET isArchived = :isArchived WHERE id = :electionId;
 
 getElectionsDueToClose:
 SELECT id FROM Elections WHERE isOpen = TRUE AND closesAt IS NOT NULL AND closesAt <= :now;

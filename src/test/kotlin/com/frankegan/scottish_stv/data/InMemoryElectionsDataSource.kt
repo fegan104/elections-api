@@ -86,6 +86,9 @@ class InMemoryElectionsDataSource : ElectionsDataSource {
         return election.isOpen
     }
 
+    override suspend fun setElectionArchived(electionId: ElectionId, isArchived: Boolean): Result<Unit> =
+        runCatching { elections[electionId] = elections.getValue(electionId).copy(isArchived = isArchived) }
+
     override suspend fun getElectionsDueToClose(now: java.time.Instant): Result<List<ElectionId>> =
         Result.success(elections.values.filter { it.isDueToClose(now) }.map { it.id })
 

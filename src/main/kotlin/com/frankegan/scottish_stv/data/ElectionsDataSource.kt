@@ -24,6 +24,9 @@ interface ElectionsDataSource {
      */
     suspend fun closeElection(electionId: ElectionId): Boolean
 
+    /** Archives or unarchives the election, which only changes whether it shows in elections lists. */
+    suspend fun setElectionArchived(electionId: ElectionId, isArchived: Boolean): Result<Unit>
+
     /** Open elections whose end time is at or before [now]. */
     suspend fun getElectionsDueToClose(now: Instant): Result<List<ElectionId>>
 

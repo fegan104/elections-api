@@ -351,6 +351,26 @@ class PostgresDatabaseTest {
     }
 
     @Test
+    fun `Archiving is saved and read back in the elections list and by id`() = runTest {
+        val electionId = ElectionId()
+        val admin = User(UserId(), "Admin")
+        electionsDataSource.saveUser(admin)
+        val ada = ElectionCandidate(electionId = electionId, name = "Ada")
+        electionsDataSource.saveElection(
+            Election(electionId, name = "Old board", administrators = setOf(admin.id), candidates = setOf(ada))
+        )
+        assertEquals(false, electionsDataSource.getElectionById(electionId).getOrThrow().isArchived)
+
+        electionsDataSource.setElectionArchived(electionId, isArchived = true).getOrThrow()
+        assertEquals(true, electionsDataSource.getElectionById(electionId).getOrThrow().isArchived)
+        assertEquals(true, electionsDataSource.getElectionsForUser(admin.id).getOrThrow().single().isArchived)
+
+        electionsDataSource.setElectionArchived(electionId, isArchived = false).getOrThrow()
+        assertEquals(false, electionsDataSource.getElectionsForUser(admin.id).getOrThrow().single().isArchived)
+        tearDownElection(electionsDataSource, electionId, admin.id)
+    }
+
+    @Test
     fun `Editing updates, adds and removes candidates until the first ballot`() = runTest {
         val electionId = ElectionId()
         val admin = User(UserId(), "Admin")
