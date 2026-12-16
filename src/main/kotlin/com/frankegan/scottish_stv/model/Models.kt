@@ -48,6 +48,11 @@ data class Election(
      * administrators included (who still see which invites were used).
      */
     val showVoters: Boolean = true,
+    /**
+     * Hidden from the administrators' elections list unless they ask to see archived elections.
+     * Archiving changes nothing else: an archived election can still be voted in and its results seen.
+     */
+    val isArchived: Boolean = false,
 ) {
     /** Whether the election is still marked open but its end time has passed, so it should be closed now. */
     fun isDueToClose(now: Instant = Instant.now()): Boolean =

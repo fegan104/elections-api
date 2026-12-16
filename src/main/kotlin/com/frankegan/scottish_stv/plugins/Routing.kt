@@ -247,6 +247,18 @@ fun Application.configureRouting(
                 electionsDataSource.deleteGuestVoter(electionId, guestVoterId).getOrThrow()
                 call.respond(HttpStatusCode.NoContent)
             }
+            // Archiving hides an election from its administrators' elections list (the web app shows
+            // archived ones on request). It changes nothing else, so it works on open elections too.
+            post("$routePrefix/elections/archive") {
+                val election = administeredElection(authenticatedUser())
+                electionsDataSource.setElectionArchived(election.id, isArchived = true).getOrThrow()
+                call.respond(election.copy(isArchived = true))
+            }
+            post("$routePrefix/elections/unarchive") {
+                val election = administeredElection(authenticatedUser())
+                electionsDataSource.setElectionArchived(election.id, isArchived = false).getOrThrow()
+                call.respond(election.copy(isArchived = false))
+            }
             post("$routePrefix/elections/close") {
                 val firebaseUser: FirebaseUser = call.principal() ?: return@post call.respond(
                     HttpStatusCode.Unauthorized

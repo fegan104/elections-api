@@ -70,6 +70,7 @@ class SqlDelightElectionsDataSource(private val database: Database) : ElectionsD
                     closesAt = row.closesAt?.toInstant(),
                     isPrivate = row.isPrivate,
                     showVoters = row.showVoters,
+                    isArchived = row.isArchived,
                     administrators = setOf(UserId(row.administratorUserId)),
                     voters = row.voterUserId?.let { setOf(UserId(it)) }.orEmpty(),
                     candidates = setOf(
@@ -99,6 +100,7 @@ class SqlDelightElectionsDataSource(private val database: Database) : ElectionsD
                     closesAt = row.closesAt?.toInstant(),
                     isPrivate = row.isPrivate,
                     showVoters = row.showVoters,
+                    isArchived = row.isArchived,
                     administrators = setOf(UserId(row.administratorUserId)),
                     voters = row.voterUserId?.let { setOf(UserId(it)) }.orEmpty(),
                     candidates = setOf(
@@ -164,6 +166,13 @@ class SqlDelightElectionsDataSource(private val database: Database) : ElectionsD
         return runQuery {
             database.electionsQueries.closeElection(electionId.id).value > 0
         }.getOrThrow()
+    }
+
+    override suspend fun setElectionArchived(electionId: ElectionId, isArchived: Boolean): Result<Unit> {
+        return runQuery {
+            database.electionsQueries.setElectionArchived(isArchived = isArchived, electionId = electionId.id)
+            Unit
+        }
     }
 
     override suspend fun getElectionsDueToClose(now: Instant): Result<List<ElectionId>> {
