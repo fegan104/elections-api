@@ -15,6 +15,8 @@ import io.ktor.server.application.*
 import io.ktor.server.auth.*
 import io.ktor.server.request.*
 import io.ktor.util.logging.*
+import io.ktor.utils.io.readRemaining
+import kotlinx.io.readByteArray
 import java.time.Instant
 import java.util.*
 
@@ -30,7 +32,9 @@ fun Application.configureRouting(
     getElections: GetElections = GetElections(electionsDataSource, getUser, closeElection),
     countVotes: CountVotesUseCase = CountVotesUseCase(electionsDataSource, authDataSource, closeElection),
     saveBallot: SaveBallotUseCase = SaveBallotUseCase(electionsDataSource, closeElection),
-    editElection: EditElection = EditElection(electionsDataSource, closeElection, clock),
+    /** Uploaded photos. Null turns those routes off. */
+    photos: Photos? = null,
+    editElection: EditElection = EditElection(electionsDataSource, closeElection, clock, photos),
     emailGuestLinks: EmailGuestLinks = EmailGuestLinks(electionsDataSource, emailSender = null, webUrl = DEFAULT_WEB_URL),
     /** Where "results are in" subscriptions are kept. Null turns those routes off. */
     pushSubscriptions: PushSubscriptionsDataSource? = null,
@@ -146,6 +150,24 @@ fun Application.configureRouting(
                 val user = getUser(firebaseUser).getOrThrow()
                 call.respond(user)
             }
+            // The body is the image itself (JPEG or PNG). The photo can then be given to a candidate
+            // by its id; one that isn't used within a day is deleted.
+            post("$routePrefix/photos") {
+                val user = authenticatedUser()
+                val id = (photos ?: throw PhotosNotConfigured()).upload(user.id, receivePhoto())
+                call.respond(HttpStatusCode.Created, PhotoResponse(id))
+            }
+            // Same body, but the photo becomes the caller's profile photo.
+            post("$routePrefix/users/photo") {
+                val user = authenticatedUser()
+                val id = (photos ?: throw PhotosNotConfigured()).uploadProfilePhoto(user.id, receivePhoto())
+                call.respond(HttpStatusCode.Created, PhotoResponse(id))
+            }
+            delete("$routePrefix/users/photo") {
+                val user = authenticatedUser()
+                photos?.removeProfilePhoto(user.id)
+                call.respond(HttpStatusCode.NoContent)
+            }
             get("$routePrefix/users/{userId}") {
                 val firebaseUser: FirebaseUser =
                     call.principal() ?: return@get call.respond(HttpStatusCode.Unauthorized)
@@ -180,6 +202,7 @@ fun Application.configureRouting(
                     throw InvalidRequest("The election couldn't be read.")
                 }
                 val newElection = newElection(createElectionRequest, administrator = user.id, now = clock())
+                photos.requireUsable(newElection.candidates.mapNotNull { it.photoId }, user.id)
                 electionsDataSource.saveElection(newElection)
                 scheduleClose.schedule(newElection)
                 call.respond(HttpStatusCode.Created, newElection)
@@ -363,6 +386,13 @@ private suspend fun RoutingContext.receiveBallot(): Ballot {
     )
 }
 
+/** Reads an uploaded photo, stopping as soon as it's too large instead of holding all of it. */
+private suspend fun RoutingContext.receivePhoto(): ByteArray {
+    val bytes = call.receiveChannel().readRemaining(MAX_PHOTO_BYTES + 1L).readByteArray()
+    if (bytes.size > MAX_PHOTO_BYTES) throw InvalidPhoto("That photo is too large.")
+    return bytes
+}
+
 /** Reads a `{"endpoint": ...}` body. The endpoint goes in the body because it's a long URL. */
 private suspend fun ApplicationCall.receivePushEndpoint(): String = try {
     receive<PushEndpoint>().endpoint
@@ -398,6 +428,7 @@ internal fun newElection(request: CreateElectionRequest, administrator: UserId, 
                 electionId = electionId,
                 name = candidate.name,
                 description = candidate.description,
+                photoId = candidate.photoId,
             )
         }.toSet(),
         administrators = setOf(administrator),

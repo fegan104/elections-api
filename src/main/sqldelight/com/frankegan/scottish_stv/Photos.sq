@@ -1,0 +1,34 @@
+-- Uploaded photos. The images are files in a Cloud Storage bucket named by id; a row here says who
+-- uploaded one and when, for the daily limits and for deleting photos nothing uses.
+CREATE TABLE IF NOT EXISTS Photos (
+  id uuid NOT NULL PRIMARY KEY,
+  ownerId uuid REFERENCES Users (id) ON DELETE SET NULL,
+  createdAt TIMESTAMPTZ NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_photos_ownerId ON Photos(ownerId);
+
+CREATE INDEX IF NOT EXISTS idx_photos_createdAt ON Photos(createdAt);
+
+insertPhoto:
+INSERT INTO Photos (id, ownerId, createdAt) VALUES (:id, :ownerId, :createdAt);
+
+deletePhoto:
+DELETE FROM Photos WHERE id = :id;
+
+countPhotosSince:
+SELECT count(*) FROM Photos WHERE createdAt > :since;
+
+countPhotosByOwnerSince:
+SELECT count(*) FROM Photos WHERE ownerId = :ownerId AND createdAt > :since;
+
+getOwnedPhotos:
+SELECT id FROM Photos WHERE ownerId = :ownerId AND id IN :ids;
+
+getUnusedPhotos:
+SELECT id FROM Photos
+WHERE createdAt < :before
+  AND NOT EXISTS (SELECT 1 FROM Candidates WHERE Candidates.photoId = Photos.id)
+  AND NOT EXISTS (SELECT 1 FROM Users WHERE Users.photoId = Photos.id)
+ORDER BY createdAt
+LIMIT :limit;

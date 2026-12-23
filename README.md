@@ -33,8 +33,9 @@ ones), because SQLDelight doesn't allow `ALTER TABLE` in `.sq` files.
 
 A request that can't be done gets a 4xx with a JSON body like
 `{"error": "already_voted", "message": "You've already voted in this election."}`. The codes are
-`invalid_request`, `invalid_ballot`, `invalid_election` (400), `not_administrator` (403),
-`election_not_found` (404), and `election_closed`, `already_voted` (409).
+`invalid_request`, `invalid_ballot`, `invalid_election`, `invalid_photo` (400), `not_administrator` (403),
+`election_not_found` (404), `election_closed`, `already_voted` (409), and
+`photo_limit_reached` (429).
 
 ## How results are counted
 
@@ -63,6 +64,27 @@ close the moment anyone opens them after their end time. The task sends the secr
 `POST /api/v1/elections/close-due` (same header) is a catch-up sweep to run by hand if tasks were
 ever lost: it closes every election past its end time and counts up to 20 closed elections that
 have no stored result.
+
+## Photos
+
+Profile and candidate photos are uploaded to the API (`POST /api/v1/photos` for a candidate's,
+`POST /api/v1/users/photo` for the caller's own, with the image as the body) and kept in a Cloud
+Storage bucket. Browsers load them straight from the bucket, so showing a photo never wakes the API.
+
+To keep costs near zero and discourage abuse:
+
+- Only signed-in people can upload, at most 30 photos a day each and 500 a day in total
+  (`domain/Photos.kt`).
+- Uploads can be at most 512 KB and 1024 pixels a side, and every one is redrawn as a 256-pixel
+  JPEG, so nothing but a small image without metadata is ever stored.
+- A candidate can only be given a photo uploaded by the person saving the election.
+- Photos nothing uses are deleted after a day, during later uploads.
+
+To take a photo down, delete its file from the bucket. Browsers may keep a copy for up to a day.
+
+This needs `PHOTOS_BUCKET`, a bucket the API's service account can write to (Storage Object User)
+and anyone can read by name but not list (`allUsers` with Storage Legacy Object Reader). Without it,
+uploads answer 503 and everything else works.
 
 ## Technologies
 

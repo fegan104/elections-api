@@ -37,7 +37,8 @@ SELECT
     Candidates.id AS candidateId,
     Candidates.electionId AS candidateElectionId,
     Candidates.name AS candidateName,
-    Candidates.description AS candidateDescription
+    Candidates.description AS candidateDescription,
+    Candidates.photoId AS candidatePhotoId
 FROM Elections
   JOIN Administrators ON Administrators.electionId = Elections.id
   JOIN Candidates ON Candidates.electionId = Elections.id
@@ -60,7 +61,8 @@ SELECT
     Candidates.id AS candidateId,
     Candidates.electionId AS candidateElectionId,
     Candidates.name AS candidateName,
-    Candidates.description AS candidateDescription
+    Candidates.description AS candidateDescription,
+    Candidates.photoId AS candidatePhotoId
 FROM Administrators
   JOIN Elections ON Elections.id = Administrators.electionId
   JOIN Candidates ON Candidates.electionId = Administrators.electionId

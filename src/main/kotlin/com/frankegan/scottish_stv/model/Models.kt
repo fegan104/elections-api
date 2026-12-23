@@ -66,6 +66,14 @@ value class CandidateId(
     val id: UUID = UUID.randomUUID()
 )
 
+/** An uploaded photo. The image is the file `<id>.jpg` in the photos bucket. */
+@Serializable
+@JvmInline
+value class PhotoId(
+    @Serializable(with = UUIDSerializer::class)
+    val id: UUID = UUID.randomUUID()
+)
+
 @Serializable
 data class ElectionCandidate(
     val id: CandidateId = CandidateId(),
@@ -73,6 +81,8 @@ data class ElectionCandidate(
     val name: String,
     /** A short blurb or link shown to voters, if the administrator added one. */
     val description: String? = null,
+    /** The candidate's photo, if the administrator added one. */
+    val photoId: PhotoId? = null,
 )
 
 @Serializable

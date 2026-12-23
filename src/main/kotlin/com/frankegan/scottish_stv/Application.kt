@@ -4,6 +4,7 @@ import com.frankegan.scottish_stv.data.*
 import com.frankegan.scottish_stv.domain.EmailGuestLinks
 import com.frankegan.scottish_stv.domain.CloseElection
 import com.frankegan.scottish_stv.domain.CountVotesUseCase
+import com.frankegan.scottish_stv.domain.Photos
 import com.frankegan.scottish_stv.domain.ScheduleElectionClose
 import com.frankegan.scottish_stv.plugins.*
 import com.frankegan.scottish_stv.push.HttpPushSender
@@ -50,6 +51,8 @@ fun Application.module() {
         log.warn("SCHEDULER_SECRET, CLOSE_TASKS_QUEUE or API_URL isn't set, so elections close only when someone opens them")
         null
     }
+    val photosBucket = System.getenv("PHOTOS_BUCKET")?.takeIf { it.isNotBlank() }
+    if (photosBucket == null) log.warn("PHOTOS_BUCKET isn't set, so photos can't be uploaded")
     configureRouting(
         routePrefix = "/api/v1",
         electionsDataSource = electionsDataSource,
@@ -60,6 +63,7 @@ fun Application.module() {
         schedulerSecret = schedulerSecret,
         closeElection = closeElection,
         countVotes = countVotes,
+        photos = Photos(SqlDelightPhotosDataSource(sqlDelightDatabase), photosBucket?.let { CloudStoragePhotos(it) }),
         scheduleClose = ScheduleElectionClose(electionsDataSource, queue, closeElection, countVotes),
     )
     configureCors()
