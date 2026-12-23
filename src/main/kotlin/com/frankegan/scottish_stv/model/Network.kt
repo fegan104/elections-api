@@ -54,6 +54,8 @@ data class EditElectionRequest(
 data class CandidateRequest(
     val name: String,
     val description: String? = null,
+    /** A photo the administrator uploaded, or null for none. */
+    val photoId: PhotoId? = null,
     /** An existing candidate's id, when editing. New candidates have none. */
     val id: CandidateId? = null,
 )
@@ -64,6 +66,10 @@ object CandidateRequestSerializer :
     override fun transformDeserialize(element: JsonElement): JsonElement =
         if (element is JsonPrimitive && element.isString) buildJsonObject { put("name", element) } else element
 }
+
+/** A newly uploaded photo. */
+@Serializable
+data class PhotoResponse(val id: PhotoId)
 
 @Serializable
 data class CloseDueResponse(

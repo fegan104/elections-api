@@ -14,6 +14,7 @@ import com.frankegan.scottish_stv.model.FirebaseUser
 import com.frankegan.scottish_stv.model.FirebaseUserId
 import com.frankegan.scottish_stv.model.GuestVoter
 import com.frankegan.scottish_stv.model.NewGuestVoter
+import com.frankegan.scottish_stv.model.PhotoId
 import com.frankegan.scottish_stv.model.User
 import com.frankegan.scottish_stv.model.UserId
 import com.frankegan.scottish_stv.model.VoteCountingResponse
@@ -79,6 +80,7 @@ class SqlDelightElectionsDataSource(private val database: Database) : ElectionsD
                             name = row.candidateName,
                             electionId = ElectionId(row.electionId),
                             description = row.candidateDescription,
+                            photoId = row.candidatePhotoId?.let { PhotoId(it) },
                         )
                     ),
                 )
@@ -109,6 +111,7 @@ class SqlDelightElectionsDataSource(private val database: Database) : ElectionsD
                             name = row.candidateName,
                             electionId = ElectionId(row.electionId),
                             description = row.candidateDescription,
+                            photoId = row.candidatePhotoId?.let { PhotoId(it) },
                         )
                     ),
                 )
@@ -118,12 +121,13 @@ class SqlDelightElectionsDataSource(private val database: Database) : ElectionsD
 
     override suspend fun getElectionCandidates(electionId: ElectionId): Result<List<ElectionCandidate>> {
         return runQuery {
-            database.candidatesQueries.getElectionCandidates(electionId.id) { candidateId, electionId, candidateName, description ->
+            database.candidatesQueries.getElectionCandidates(electionId.id) { candidateId, electionId, candidateName, description, photoId ->
                 ElectionCandidate(
                     id = CandidateId(candidateId),
                     electionId = ElectionId(electionId),
                     name = candidateName,
                     description = description,
+                    photoId = photoId?.let { PhotoId(it) },
                 )
             }.executeAsListOrThrowIfEmpty()
         }
@@ -148,6 +152,7 @@ class SqlDelightElectionsDataSource(private val database: Database) : ElectionsD
                         candidate.name,
                         election.id.id,
                         candidate.description,
+                        candidate.photoId?.id,
                     )
                 }
 
@@ -224,6 +229,7 @@ class SqlDelightElectionsDataSource(private val database: Database) : ElectionsD
                         database.candidatesQueries.updateCandidate(
                             name = candidate.name,
                             description = candidate.description,
+                            photoId = candidate.photoId?.id,
                             id = candidate.id.id,
                             electionId = electionId.id,
                         )
@@ -233,6 +239,7 @@ class SqlDelightElectionsDataSource(private val database: Database) : ElectionsD
                             candidate.name,
                             electionId.id,
                             candidate.description,
+                            candidate.photoId?.id,
                         )
                     }
                 }

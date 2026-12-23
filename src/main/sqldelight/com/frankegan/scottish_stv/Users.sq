@@ -1,6 +1,8 @@
 CREATE TABLE IF NOT EXISTS Users (
   id uuid NOT NULL PRIMARY KEY,
-  name varchar NOT NULL
+  name varchar NOT NULL,
+  -- The profile photo in Photos, if one was uploaded. Existing databases get this column from ADDED_COLUMNS.
+  photoId uuid
 );
 
 getUserByUserId:
@@ -16,6 +18,9 @@ WHERE firebaseId = :firebaseId;
 
 insertUser:
 INSERT INTO Users (id, name) VALUES (?, ?);
+
+setUserPhoto:
+UPDATE Users SET photoId = :photoId WHERE id = :userId;
 
 deleteUser:
 DELETE FROM Users WHERE id = :userId;

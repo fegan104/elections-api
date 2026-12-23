@@ -37,6 +37,12 @@ class ElectionHasVotes : ElectionError(
 )
 class InvalidPushSubscription(message: String) : ElectionError("invalid_push_subscription", message)
 
+class InvalidPhoto(message: String) : ElectionError("invalid_photo", message)
+
+class PhotoLimitReached(message: String) : ElectionError("photo_limit_reached", message)
+
+class PhotosNotConfigured : ElectionError("photos_not_configured", "Uploading photos isn't set up on this server yet.")
+
 class InviteOnly : ElectionError(
     "invite_only",
     "This election is invite-only. Vote with the link from your invite.",

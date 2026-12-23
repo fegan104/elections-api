@@ -3,19 +3,21 @@ CREATE TABLE IF NOT EXISTS Candidates (
   name varchar NOT NULL,
   electionId uuid NOT NULL REFERENCES Elections (id) ON DELETE CASCADE,
   -- A short blurb or link shown to voters. Existing databases get this column from ADDED_COLUMNS.
-  description varchar
+  description varchar,
+  -- The candidate's photo in Photos, if any. Existing databases get this column from ADDED_COLUMNS.
+  photoId uuid
 );
 
 CREATE INDEX IF NOT EXISTS idx_candidates_electionId ON Candidates(electionId);
 
 getElectionCandidates:
-SELECT id, electionId, name, description FROM Candidates WHERE electionId = :electionId;
+SELECT id, electionId, name, description, photoId FROM Candidates WHERE electionId = :electionId;
 
 insertCandiddates:
-INSERT INTO Candidates (id, name, electionId, description) VALUES (?, ?, ?, ?);
+INSERT INTO Candidates (id, name, electionId, description, photoId) VALUES (?, ?, ?, ?, ?);
 
 updateCandidate:
-UPDATE Candidates SET name = :name, description = :description WHERE id = :id AND electionId = :electionId;
+UPDATE Candidates SET name = :name, description = :description, photoId = :photoId WHERE id = :id AND electionId = :electionId;
 
 deleteCandidate:
 DELETE FROM Candidates WHERE id = :id AND electionId = :electionId;
