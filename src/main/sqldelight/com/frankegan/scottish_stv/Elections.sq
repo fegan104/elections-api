@@ -18,7 +18,10 @@ CREATE TABLE IF NOT EXISTS Elections (
   -- Archived elections are hidden from their administrators' elections list by default. They
   -- still work as usual (voting, results). Existing databases get this column from ADDED_COLUMNS
   -- in plugins/Database.kt.
-  isArchived boolean NOT NULL DEFAULT FALSE
+  isArchived boolean NOT NULL DEFAULT FALSE,
+  -- Public voting: anyone with the link can vote without signing in. Never true together with
+  -- isPrivate. Existing databases get this column from ADDED_COLUMNS in plugins/Database.kt.
+  allowsAnonymous boolean NOT NULL DEFAULT FALSE
 );
 
 getElectionById:
@@ -32,6 +35,7 @@ SELECT
     Elections.isPrivate AS isPrivate,
     Elections.showVoters AS showVoters,
     Elections.isArchived AS isArchived,
+    Elections.allowsAnonymous AS allowsAnonymous,
     Administrators.userId AS administratorUserId,
     Voters.userId AS voterUserId,
     Candidates.id AS candidateId,
@@ -56,6 +60,7 @@ SELECT
     Elections.isPrivate AS isPrivate,
     Elections.showVoters AS showVoters,
     Elections.isArchived AS isArchived,
+    Elections.allowsAnonymous AS allowsAnonymous,
     Administrators.userId AS administratorUserId,
     Voters.userId AS voterUserId,
     Candidates.id AS candidateId,
@@ -71,14 +76,14 @@ WHERE Administrators.userId = :userId
 ORDER BY Elections.isOpen DESC, Elections.createdAt DESC;
 
 insertElection:
-INSERT INTO Elections (id, name, isOpen, numWinners, closesAt, isPrivate, showVoters) VALUES (?, ?, ?, ?, ?, ?, ?);
+INSERT INTO Elections (id, name, isOpen, numWinners, closesAt, isPrivate, showVoters, allowsAnonymous) VALUES (?, ?, ?, ?, ?, ?, ?, ?);
 
 -- Only flips an open election, so of two callers closing at once exactly one sees a row changed.
 closeElection:
 UPDATE Elections SET isOpen = FALSE WHERE id = :electionId AND isOpen = TRUE;
 
 updateElection:
-UPDATE Elections SET name = :name, numWinners = :numWinners, closesAt = :closesAt, isPrivate = :isPrivate, showVoters = :showVoters WHERE id = :electionId;
+UPDATE Elections SET name = :name, numWinners = :numWinners, closesAt = :closesAt, isPrivate = :isPrivate, showVoters = :showVoters, allowsAnonymous = :allowsAnonymous WHERE id = :electionId;
 
 setElectionArchived:
 UPDATE Elections SET isArchived = :isArchived WHERE id = :electionId;

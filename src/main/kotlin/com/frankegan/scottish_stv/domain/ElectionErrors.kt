@@ -43,6 +43,8 @@ class PhotoLimitReached(message: String) : ElectionError("photo_limit_reached", 
 
 class PhotosNotConfigured : ElectionError("photos_not_configured", "Uploading photos isn't set up on this server yet.")
 
+class SignInRequired : ElectionError("sign_in_required", "Sign in to vote in this election.")
+
 class InviteOnly : ElectionError(
     "invite_only",
     "This election is invite-only. Vote with the link from your invite.",

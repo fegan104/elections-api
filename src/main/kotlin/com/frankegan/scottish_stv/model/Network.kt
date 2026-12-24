@@ -26,6 +26,8 @@ data class CreateElectionRequest(
     val isPrivate: Boolean = false,
     /** Whether the results list who voted. Older clients don't send it, so names are shown, as before. */
     val showVoters: Boolean = true,
+    /** Whether people can vote without signing in. Ignored when [isPrivate], which is stricter. */
+    val allowsAnonymous: Boolean = false,
 )
 
 /**
@@ -47,6 +49,11 @@ data class EditElectionRequest(
      * the first ballot, since people may have voted expecting their name to stay hidden. Null keeps it.
      */
     val showVoters: Boolean? = null,
+    /**
+     * Whether people can vote without signing in. Locked once ballots are in, and ignored when the
+     * election is private. Null keeps it as is.
+     */
+    val allowsAnonymous: Boolean? = null,
 )
 
 /** A candidate as sent by a client creating or editing an election. */

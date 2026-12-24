@@ -72,6 +72,7 @@ class SqlDelightElectionsDataSource(private val database: Database) : ElectionsD
                     isPrivate = row.isPrivate,
                     showVoters = row.showVoters,
                     isArchived = row.isArchived,
+                    allowsAnonymous = row.allowsAnonymous,
                     administrators = setOf(UserId(row.administratorUserId)),
                     voters = row.voterUserId?.let { setOf(UserId(it)) }.orEmpty(),
                     candidates = setOf(
@@ -103,6 +104,7 @@ class SqlDelightElectionsDataSource(private val database: Database) : ElectionsD
                     isPrivate = row.isPrivate,
                     showVoters = row.showVoters,
                     isArchived = row.isArchived,
+                    allowsAnonymous = row.allowsAnonymous,
                     administrators = setOf(UserId(row.administratorUserId)),
                     voters = row.voterUserId?.let { setOf(UserId(it)) }.orEmpty(),
                     candidates = setOf(
@@ -144,6 +146,7 @@ class SqlDelightElectionsDataSource(private val database: Database) : ElectionsD
                     closesAt = election.closesAt?.toOffsetDateTime(),
                     isPrivate = election.isPrivate,
                     showVoters = election.showVoters,
+                    allowsAnonymous = election.allowsAnonymous,
                 )
 
                 for (candidate in election.candidates) {
@@ -195,6 +198,7 @@ class SqlDelightElectionsDataSource(private val database: Database) : ElectionsD
         closesAt: Instant?,
         isPrivate: Boolean,
         showVoters: Boolean,
+        allowsAnonymous: Boolean,
         candidates: List<ElectionCandidate>,
         detailsChanged: Boolean,
     ): Result<Unit> {
@@ -215,6 +219,7 @@ class SqlDelightElectionsDataSource(private val database: Database) : ElectionsD
                     closesAt = closesAt?.toOffsetDateTime(),
                     isPrivate = isPrivate,
                     showVoters = showVoters,
+                    allowsAnonymous = allowsAnonymous,
                     electionId = electionId.id,
                 )
                 if (!detailsChanged) return@transaction

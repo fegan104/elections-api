@@ -53,6 +53,11 @@ data class Election(
      * Archiving changes nothing else: an archived election can still be voted in and its results seen.
      */
     val isArchived: Boolean = false,
+    /**
+     * Public voting: anyone with the voting link can vote without signing in, once per browser.
+     * Never true for an [isPrivate] election.
+     */
+    val allowsAnonymous: Boolean = false,
 ) {
     /** Whether the election is still marked open but its end time has passed, so it should be closed now. */
     fun isDueToClose(now: Instant = Instant.now()): Boolean =

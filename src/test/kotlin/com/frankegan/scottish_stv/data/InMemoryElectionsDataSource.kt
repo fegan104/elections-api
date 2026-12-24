@@ -99,6 +99,7 @@ class InMemoryElectionsDataSource : ElectionsDataSource {
         closesAt: java.time.Instant?,
         isPrivate: Boolean,
         showVoters: Boolean,
+        allowsAnonymous: Boolean,
         candidates: List<ElectionCandidate>,
         detailsChanged: Boolean,
     ): Result<Unit> = runCatching {
@@ -113,6 +114,7 @@ class InMemoryElectionsDataSource : ElectionsDataSource {
             closesAt = closesAt,
             isPrivate = isPrivate,
             showVoters = showVoters,
+            allowsAnonymous = allowsAnonymous,
             candidates = if (detailsChanged) candidates.toSet() else election.candidates,
         )
         if (detailsChanged) candidatesByElection[electionId] = candidates

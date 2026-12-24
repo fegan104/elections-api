@@ -1,6 +1,7 @@
 package com.frankegan.scottish_stv.plugins
 
 import com.frankegan.scottish_stv.data.AuthenticationDataSource
+import com.frankegan.scottish_stv.model.AnonymousFirebaseUser
 import com.frankegan.scottish_stv.model.FirebaseUser
 import com.frankegan.scottish_stv.model.FirebaseUserId
 import com.google.firebase.auth.FirebaseToken
@@ -18,13 +19,22 @@ fun Application.configureFirebaseAuth(authDataSource: AuthenticationDataSource) 
         firebase(authDataSource) {
             validate { firebaseToken ->
                 val firebaseUserId = FirebaseUserId(firebaseToken.uid)
-                FirebaseUser(firebaseUserId, firebaseToken.name.orEmpty())
+                if (isAnonymousSignIn(firebaseToken.claims)) {
+                    AnonymousFirebaseUser(firebaseUserId)
+                } else {
+                    FirebaseUser(firebaseUserId, firebaseToken.name.orEmpty())
+                }
             }
         }
     }
 }
 
-typealias VerifiedAuthProducer = suspend ApplicationCall.(FirebaseToken) -> FirebaseUser?
+/** Whether a verified ID token's claims say it came from Firebase's anonymous sign-in. */
+internal fun isAnonymousSignIn(claims: Map<String, Any?>): Boolean =
+    (claims["firebase"] as? Map<*, *>)?.get("sign_in_provider") == "anonymous"
+
+/** Returns the caller's principal: a [FirebaseUser], an [AnonymousFirebaseUser], or null to refuse them. */
+typealias VerifiedAuthProducer = suspend ApplicationCall.(FirebaseToken) -> Any?
 
 //////////////FirebaseConfig//////////////
 class FirebaseConfig(name: String?) : AuthenticationProvider.Config(name) {
@@ -93,7 +103,7 @@ suspend fun verifyFirebaseIdToken(
     call: ApplicationCall,
     authHeader: HttpAuthHeader,
     tokenData: VerifiedAuthProducer,
-): FirebaseUser? {
+): Any? {
     val token: FirebaseToken = try {
         if (authHeader.authScheme == "Bearer" && authHeader is HttpAuthHeader.Single) {
             authDataSource.verifyIdToken(authHeader.blob)

@@ -33,9 +33,24 @@ ones), because SQLDelight doesn't allow `ALTER TABLE` in `.sq` files.
 
 A request that can't be done gets a 4xx with a JSON body like
 `{"error": "already_voted", "message": "You've already voted in this election."}`. The codes are
-`invalid_request`, `invalid_ballot`, `invalid_election`, `invalid_photo` (400), `not_administrator` (403),
+`invalid_request`, `invalid_ballot`, `invalid_election`, `invalid_photo` (400), `not_administrator`,
+`invite_only`, `sign_in_required` (403),
 `election_not_found` (404), `election_closed`, `already_voted` (409), and
 `photo_limit_reached` (429).
+
+## Who can vote
+
+Each election is one of three kinds:
+
+- **Signed-in accounts** (the default): anyone with the link who signs in, once per account.
+- **Public** (`allowsAnonymous`): anyone with the link, without signing in. The web app signs them in
+  with Firebase's anonymous sign-in, which must be turned on in the Firebase console
+  (Authentication > Sign-in method > Anonymous). It's one ballot per browser, not per person: a
+  private window or a second device can vote again.
+- **Invite only** (`isPrivate`): only one-time invite links.
+
+Anonymous sign-ins can only vote and look up their own id. Every other signed-in route refuses them,
+because they have a separate principal type (`AnonymousFirebaseUser`).
 
 ## How results are counted
 

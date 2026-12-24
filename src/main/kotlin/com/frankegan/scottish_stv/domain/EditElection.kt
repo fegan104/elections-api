@@ -53,8 +53,11 @@ class EditElection(
         }
         val isPrivate = request.isPrivate ?: election.isPrivate
         val showVoters = request.showVoters ?: election.showVoters
+        // Invite-only is the stricter setting, so making an election private turns public voting off.
+        val allowsAnonymous = !isPrivate && (request.allowsAnonymous ?: election.allowsAnonymous)
         val detailsChanged = details.name != election.name ||
             isPrivate != election.isPrivate ||
+            allowsAnonymous != election.allowsAnonymous ||
             // Hiding voters is always allowed; showing them is locked once anyone has voted.
             (showVoters && !election.showVoters) ||
             details.numWinners != election.numWinners ||
@@ -67,6 +70,7 @@ class EditElection(
             closesAt = details.closesAt,
             isPrivate = isPrivate,
             showVoters = showVoters,
+            allowsAnonymous = allowsAnonymous,
             candidates = candidates,
             detailsChanged = detailsChanged,
         ).getOrThrow()
