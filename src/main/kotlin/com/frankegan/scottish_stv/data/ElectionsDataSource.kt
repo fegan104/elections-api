@@ -47,6 +47,7 @@ interface ElectionsDataSource {
         closesAt: Instant?,
         isPrivate: Boolean,
         showVoters: Boolean,
+        allowsAnonymous: Boolean,
         candidates: List<ElectionCandidate>,
         detailsChanged: Boolean,
     ): Result<Unit>

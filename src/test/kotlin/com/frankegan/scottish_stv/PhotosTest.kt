@@ -341,7 +341,7 @@ class PhotosTest {
 
         // Taking the photos off again leaves both unused, oldest first.
         elections.updateElection(
-            electionId, "Board", 1, null, isPrivate = false, showVoters = true,
+            electionId, "Board", 1, null, isPrivate = false, showVoters = true, allowsAnonymous = false,
             candidates = listOf(withPhoto.copy(photoId = null), without), detailsChanged = true,
         ).getOrThrow()
         photos.setProfilePhoto(ada.id, null)

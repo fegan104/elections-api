@@ -7,23 +7,25 @@ import com.frankegan.scottish_stv.model.*
 /**
  * Checks a ballot and saves it. Each voter, or guest link, casts one ballot.
  *
- * Fails with [ElectionNotFound], [ElectionClosed], [InviteOnly], [AlreadyVoted] or [InvalidBallot] when the
- * ballot can't be accepted, so the API can tell the voter why.
+ * Fails with [ElectionNotFound], [ElectionClosed], [InviteOnly], [SignInRequired], [AlreadyVoted] or
+ * [InvalidBallot] when the ballot can't be accepted, so the API can tell the voter why.
  */
 class SaveBallotUseCase(
     private val electionsDataSource: ElectionsDataSource,
     private val closeElection: CloseElection = CloseElection(electionsDataSource),
 ) {
 
-    /** Saves the ballot of a signed-in voter. */
+    /** Saves the ballot of a signed-in voter, or of an anonymous one if the election takes them. */
     suspend operator fun invoke(
         electionId: ElectionId,
         userId: UserId,
         ballot: Ballot,
+        isAnonymous: Boolean = false,
     ): Result<Ballot> = runCatching {
         val election = closeElection.closeIfDue(electionsDataSource.getElectionOrNotFound(electionId))
         if (!election.isOpen) throw ElectionClosed()
         if (election.isPrivate) throw InviteOnly()
+        if (isAnonymous && !election.allowsAnonymous) throw SignInRequired()
         if (userId in election.voters) throw AlreadyVoted()
         validateBallot(election, ballot)
         // The data source checks open/closed and the one-ballot-per-voter rule again inside its

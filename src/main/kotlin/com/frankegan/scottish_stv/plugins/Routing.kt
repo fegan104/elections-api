@@ -134,6 +134,9 @@ fun Application.configureRouting(
         }
         authenticate(FIREBASE_AUTH) {
             get("$routePrefix/users/authenticated") {
+                // Anonymous voters ask too, to find out whether they've already voted.
+                val anonymousUser: AnonymousFirebaseUser? = call.principal()
+                if (anonymousUser != null) return@get call.respond(getUser(anonymousUser).getOrThrow())
                 val firebaseUser: FirebaseUser =
                     call.principal() ?: return@get call.respond(HttpStatusCode.Unauthorized)
                 val user = getUser(firebaseUser).onFailure { reason ->
@@ -223,12 +226,17 @@ fun Application.configureRouting(
                 call.respond(edited)
             }
             post("$routePrefix/elections/vote") {
-                val firebaseUser: FirebaseUser =
-                    call.principal() ?: return@post call.respond(HttpStatusCode.Unauthorized)
-                val user = getUser(firebaseUser).getOrNull()
-                    ?: return@post call.respond(HttpStatusCode.Unauthorized)
+                val anonymousUser: AnonymousFirebaseUser? = call.principal()
+                val user = if (anonymousUser != null) {
+                    getUser(anonymousUser).getOrThrow()
+                } else {
+                    val firebaseUser: FirebaseUser =
+                        call.principal() ?: return@post call.respond(HttpStatusCode.Unauthorized)
+                    getUser(firebaseUser).getOrNull() ?: return@post call.respond(HttpStatusCode.Unauthorized)
+                }
                 val electionId = parseElectionId(call.request.queryParameters["electionId"])
-                call.respond(saveBallot(electionId, user.id, receiveBallot()).getOrThrow())
+                val ballot = receiveBallot()
+                call.respond(saveBallot(electionId, user.id, ballot, isAnonymous = anonymousUser != null).getOrThrow())
             }
             get("$routePrefix/elections/guest-voters") {
                 val electionId = administeredElectionId(authenticatedUser())
@@ -436,5 +444,6 @@ internal fun newElection(request: CreateElectionRequest, administrator: UserId, 
         closesAt = details.closesAt,
         isPrivate = request.isPrivate,
         showVoters = request.showVoters,
+        allowsAnonymous = request.allowsAnonymous && !request.isPrivate,
     )
 }

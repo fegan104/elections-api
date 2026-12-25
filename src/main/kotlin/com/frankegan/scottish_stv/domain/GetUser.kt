@@ -2,6 +2,7 @@ package com.frankegan.scottish_stv.domain
 
 import com.frankegan.scottish_stv.data.ElectionsDataSource
 import com.frankegan.scottish_stv.data.EmptyResultSetException
+import com.frankegan.scottish_stv.model.AnonymousFirebaseUser
 import com.frankegan.scottish_stv.model.FirebaseUser
 import com.frankegan.scottish_stv.model.User
 
@@ -22,4 +23,8 @@ class GetUser(private val electionsDataSource: ElectionsDataSource) {
         runCatching { electionsDataSource.saveUser(firebaseUser) }
         return electionsDataSource.getUser(firebaseUser.id)
     }
+
+    /** The app user for an anonymous voter. They're registered like anyone else, with an empty name. */
+    suspend operator fun invoke(anonymousUser: AnonymousFirebaseUser): Result<User> =
+        invoke(FirebaseUser(anonymousUser.id))
 }
